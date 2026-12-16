@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import type { Dataset, LimitHook } from "./types";
 import { ALL, type Filters, applyFilters, fmtAgo, traySummary } from "./stats";
@@ -21,6 +21,10 @@ export interface FilterOptions {
   accounts: string[];
   machines: string[];
   profiles: string[];
+  /** This device's name; empty in the phone app. */
+  local: string;
+  /** Any Codex usage or folder at all. Without it, Codex isn't mentioned. */
+  hasCodex: boolean;
 }
 
 export default function App() {
@@ -35,6 +39,14 @@ export default function App() {
   const [onboarding, setOnboarding] = useState(needsOnboarding);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("sidebar") === "collapsed");
   const [f, setF] = useState<Filters>({ range: "30d", tool: "all", account: ALL, machine: ALL, project: ALL, profile: ALL });
+
+  // Start on this device's usage, once its name is known. The phone app has no device of its own.
+  const deviceSet = useRef(false);
+  useEffect(() => {
+    if (deviceSet.current || !data) return;
+    deviceSet.current = true;
+    if (data.machine) setF((f) => ({ ...f, machine: data.machine }));
+  }, [data]);
 
   const load = useCallback(async (sync = true) => {
     setLoading(true);
@@ -115,10 +127,14 @@ export default function App() {
     const seen = new Set(records.map((r) => r.profile));
     // Settings order first, then any profile only found in synced data.
     const profiles = [...(data?.profiles ?? []).filter((p) => seen.has(p)), ...[...seen].filter((p) => !data?.profiles.includes(p)).sort()];
-    return { accounts: uniq((r) => r.account), machines: uniq((r) => r.machine), profiles };
-  }, [records, data?.profiles]);
+    const machines = [...new Set([...records.map((r) => r.machine), ...(data?.machines ?? []).map((m) => m.name)])]
+      .filter(Boolean)
+      .sort((a, b) => Number(b === data?.machine) - Number(a === data?.machine) || a.localeCompare(b));
+    const hasCodex = records.some((r) => r.tool === "codex") || !!data?.sources.some((s) => s.tool === "codex");
+    return { accounts: uniq((r) => r.account), machines, profiles, local: data?.machine ?? "", hasCodex };
+  }, [records, data?.profiles, data?.machines, data?.machine, data?.sources]);
   const filtered = useMemo(() => applyFilters(records, f), [records, f]);
-  const set = (p: Partial<Filters>) => setF({ ...f, ...p });
+  const set = (p: Partial<Filters>) => setF((cur) => ({ ...cur, ...p }));
   const syncProblem = !!(data?.sync.enabled && data.sync.error);
   const device = data ? (mobile ? `${data.machines.length} device${data.machines.length === 1 ? "" : "s"}` : data.machine) : "";
 
@@ -183,8 +199,8 @@ export default function App() {
               onTrackClaude={trackClaudeLimits}
             />
           )}
-          {view === "usage" && <Usage data={data} records={records} sessions={sessions} f={f} mobile={mobile} />}
-          {view === "projects" && <Projects records={records} f={f} />}
+          {view === "usage" && <Usage data={data} records={records} sessions={sessions} f={f} set={set} options={options} mobile={mobile} />}
+          {view === "projects" && <Projects records={records} f={f} set={set} options={options} />}
           {view === "settings" && (
             <SettingsView
               data={data}

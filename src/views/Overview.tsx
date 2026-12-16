@@ -3,7 +3,7 @@ import type { Dataset, LimitHook, UsageRecord } from "../types";
 import { type Filters, daily, fmtAgo, fmtTokens, limitGroups, rangeStart, subagentShare, totals } from "../stats";
 import type { FilterOptions } from "../App";
 import { Screen } from "../components/Screen";
-import { AccountPicker, RangePicker } from "../components/Filters";
+import { AccountPicker, DevicePicker, RangePicker } from "../components/Filters";
 import { DailyBars, PlanLimits } from "../components/Charts";
 import { Button, Card, Legend, Stat } from "../ui";
 
@@ -27,7 +27,7 @@ export function Overview({ data, records, view, f, set, options, mobile, hooks, 
   const limits = useMemo(() => limitGroups(data?.limits ?? [], records, f, 20), [data?.limits, records, f]);
   const dayCount = days.length || 1;
   const showClaude = f.tool !== "codex";
-  const showCodex = f.tool !== "claude-code";
+  const showCodex = f.tool !== "claude-code" && options.hasCodex;
   const hasClaudeLimits = limits.some((g) => g.tool === "claude-code");
   const hookOn = hooks.some((h) => h.state === "on");
   const askTracking = !mobile && showClaude && !hasClaudeLimits && hooks.length > 0;
@@ -51,6 +51,7 @@ export function Overview({ data, records, view, f, set, options, mobile, hooks, 
       sub={data ? `Updated ${fmtAgo(data.generated_at)}` : undefined}
       controls={
         <>
+          <DevicePicker f={f} set={set} machines={options.machines} local={options.local} />
           <AccountPicker f={f} set={set} profiles={options.profiles} accounts={options.accounts} />
           <RangePicker f={f} set={set} />
         </>
@@ -86,7 +87,7 @@ export function Overview({ data, records, view, f, set, options, mobile, hooks, 
         !mobile && (
           <Card title="Plan limits" sub="5-hour sessions and weekly limits">
             {trackingNote}
-            <p className="ui-empty">No limit readings yet. Codex adds them as you use it.</p>
+            <p className="ui-empty">No limit readings yet.{options.hasCodex ? " Codex adds them as you use it." : ""}</p>
           </Card>
         )
       )}

@@ -184,8 +184,6 @@ html.mac .shell.collapsed .page-head { padding-left: 86px; } /* clear the window
 .split { align-self: stretch; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; display: flex; gap: 1px; }
 .split i { display: block; height: 100%; }
 .split--big { height: 10px; border-radius: 5px; margin: 10px 0 8px; }
-.page-nav { display: flex; align-items: center; gap: 4px; margin-top: 10px; padding: 0 4px; }
-.page-nav [role="status"] { margin-right: auto; font-size: var(--text-small); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 
 .detail { padding: 22px 24px 24px; gap: 22px; }
 .detail-total .tile-value b { font-size: 44px; font-weight: 700; letter-spacing: -0.03em; }

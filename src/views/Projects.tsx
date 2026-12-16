@@ -4,18 +4,22 @@ import { ALL, type Filters, applyFilters, breakdown, daily, fmtAgo, fmtTokens, r
 import { DailyBars } from "../components/Charts";
 import { Screen } from "../components/Screen";
 import { ChevronLeftIcon, ChevronRightIcon } from "../components/Icons";
-import { IconButton, Legend, Swatch, usePages } from "../ui";
+import { DevicePicker } from "../components/Filters";
+import type { FilterOptions } from "../App";
+import { IconButton, Legend, PageNav, Swatch, usePages } from "../ui";
 
 const NO_FOLDER = "(no folder)";
 const projectOf = (r: UsageRecord) => r.project || NO_FOLDER;
 
 /** Projects: all time, so a project's total is its whole history. */
-export function Projects({ records, f }: {
+export function Projects({ records, f, set, options }: {
   records: UsageRecord[];
   f: Filters;
+  set: (p: Partial<Filters>) => void;
+  options: FilterOptions;
 }) {
   const [open, setOpen] = useState<string | null>(null);
-  // All time; account and profile filters still apply. The open project is this screen's own selection.
+  // All time; device, account and profile filters still apply. The open project is this screen's own selection.
   const pf: Filters = useMemo(() => ({ ...f, range: "all", tool: "all", project: ALL }), [f]);
   const view = useMemo(() => applyFilters(records, pf), [records, pf]);
   const rows = useMemo(() => breakdown(view, projectOf), [view]);
@@ -39,6 +43,12 @@ export function Projects({ records, f }: {
     <Screen
       title="Projects"
       sub={`${rows.length} project${rows.length === 1 ? "" : "s"} · all time`}
+      controls={
+        <>
+          <DevicePicker f={f} set={set} machines={options.machines} local={options.local} />
+          <PageNav name="Project" pages={pages} />
+        </>
+      }
     >
       <section aria-label="Projects">
         <div className="tiles">
@@ -57,13 +67,6 @@ export function Projects({ records, f }: {
           ))}
         </div>
         {!rows.length && <p className="ui-empty">No projects yet</p>}
-        {pages.pages > 1 && (
-          <nav className="page-nav" aria-label="Project pages">
-            <span role="status">{pages.items.length ? `${rows.indexOf(pages.items[0]) + 1}–${rows.indexOf(pages.items[pages.items.length - 1]) + 1} of ${rows.length}` : ""}</span>
-            <IconButton label="Previous page" disabled={pages.atStart} onClick={pages.prev}><ChevronLeftIcon /></IconButton>
-            <IconButton label="Next page" disabled={pages.atEnd} onClick={pages.next}><ChevronRightIcon /></IconButton>
-          </nav>
-        )}
       </section>
     </Screen>
   );
@@ -102,8 +105,8 @@ function ProjectDetail({ name, records, view, f, total }: {
           <i style={{ width: `${(row.codex / row.tokens) * 100}%`, background: "var(--series-codex)" }} />
         </div>
         <div className="ui-legend">
-          <span><Swatch color="var(--series-claude)" />Claude Code {fmtTokens(row.claude)}</span>
-          <span><Swatch color="var(--series-codex)" />Codex {fmtTokens(row.codex)}</span>
+          {row.claude > 0 && <span><Swatch color="var(--series-claude)" />Claude Code {fmtTokens(row.claude)}</span>}
+          {row.codex > 0 && <span><Swatch color="var(--series-codex)" />Codex {fmtTokens(row.codex)}</span>}
         </div>
       </div>
 

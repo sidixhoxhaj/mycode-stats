@@ -48,3 +48,20 @@ export function AccountPicker({ f, set, profiles, accounts }: {
     </Select>
   );
 }
+
+/** Which device's usage to show. Starts on this device; hidden with only one device. */
+export function DevicePicker({ f, set, machines, local }: {
+  f: Filters;
+  set: (p: Partial<Filters>) => void;
+  machines: string[];
+  /** This device's name; empty in the phone app. */
+  local: string;
+}) {
+  if (machines.length < 2) return null;
+  return (
+    <Select prefix="Device:" value={f.machine} onChange={(e) => set({ machine: e.target.value })}>
+      <option value={ALL}>All devices</option>
+      {machines.map((m) => <option key={m} value={m}>{m === local ? `${m} (this device)` : m}</option>)}
+    </Select>
+  );
+}

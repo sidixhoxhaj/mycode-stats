@@ -1,21 +1,25 @@
 import { useMemo, useState } from "react";
 import type { Dataset, Session, UsageRecord } from "../types";
 import {
-  type Filters, accountTotals, applyFilters, byDay, fmtDate, fmtDuration, fmtTokens, groupBy, toolCalls, topSessions, usageYears, weekHourGrid,
+  ALL, type Filters, accountTotals, applyFilters, byDay, fmtDate, fmtDuration, fmtTokens, groupBy, toolCalls, topSessions, usageYears, weekHourGrid,
 } from "../stats";
 import { Calendar, RankRows, WeekHourHeatmap, toolColor } from "../components/Charts";
 import { Screen } from "../components/Screen";
+import { DevicePicker } from "../components/Filters";
+import type { FilterOptions } from "../App";
 import { Card, ListRow, Pager, Select, Swatch, ToolTile, usePages } from "../ui";
 
 /** Activity: all time, so it shows habits rather than a single range. */
-export function Usage({ data, records, sessions, f, mobile }: {
+export function Usage({ data, records, sessions, f, set, options, mobile }: {
   data: Dataset | null;
   records: UsageRecord[];
   sessions: Session[];
   f: Filters;
+  set: (p: Partial<Filters>) => void;
+  options: FilterOptions;
   mobile: boolean;
 }) {
-  // Account and profile filters still apply; the range does not.
+  // Device, account and profile filters still apply; the range does not.
   const view = useMemo(() => applyFilters(records, { ...f, range: "all", tool: "all" }), [records, f]);
   const years = useMemo(() => usageYears(view), [view]);
   const [year, setYear] = useState(() => new Date().getFullYear());
@@ -32,10 +36,14 @@ export function Usage({ data, records, sessions, f, mobile }: {
   const callP = usePages(calls, 5);
   const modTotal = models.reduce((a, g) => a + g.tokens, 0);
   const callTotal = calls.reduce((a, g) => a + g.tokens, 0);
-  const multiMachine = (data?.machines.length ?? 0) > 1;
+  const multiMachine = (data?.machines.length ?? 0) > 1 && f.machine === ALL;
 
   return (
-    <Screen title="Activity" sub="All time · when and how you use your tools">
+    <Screen
+      title="Activity"
+      sub="All time · when and how you use your tools"
+      controls={<DevicePicker f={f} set={set} machines={options.machines} local={options.local} />}
+    >
       <div className="grid-2-1">
         <Card title="Time of day" sub="Local time · point at an hour for its tokens">
           <WeekHourHeatmap grid={grid} metric="tokens" />

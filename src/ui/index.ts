@@ -12,5 +12,5 @@ export { Stat } from "./molecules/Stat";
 export { Legend } from "./molecules/Legend";
 export { MeterTile } from "./molecules/MeterTile";
 export { ListRow } from "./molecules/ListRow";
-export { Pager, usePages } from "./molecules/Pager";
+export { PageNav, Pager, usePages } from "./molecules/Pager";
 export { Dialog } from "./molecules/Dialog";

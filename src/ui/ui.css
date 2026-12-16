@@ -130,6 +130,14 @@ button.ui-row:hover { background: color-mix(in srgb, var(--surface-2), var(--tex
 .ui-rows { display: flex; flex-direction: column; gap: 6px; }
 
 .ui-pager { display: inline-flex; gap: 4px; }
+.ui-page-nav { display: inline-flex; align-items: center; gap: 4px; }
+.ui-page-nav [role="status"] { margin-right: 6px; font-size: var(--text-small); color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ui-page-num {
+  min-width: 24px; height: 24px; padding: 0 6px; border: none; border-radius: var(--radius-control);
+  background: transparent; color: var(--text-primary); font: inherit; font-size: var(--text-small);
+  font-weight: 500; font-variant-numeric: tabular-nums;
+}
+.ui-page-num[aria-current="page"] { background: var(--accent); color: var(--accent-text); font-weight: 600; }
 
 .ui-empty { color: var(--text-secondary); margin: 8px 0; }
 .ui-hint { margin: 6px 4px 0; font-size: var(--text-small); color: var(--text-secondary); }
