@@ -1,0 +1,10 @@
+# Settings for `cargo audit` (CI runs it; see SECURITY.md → Dependencies).
+[advisories]
+# zbus 4 and its parts are unmaintained (merged into zbus 6). They are in Cargo.lock only as an
+# optional dependency of keyring (async secret service) that we don't turn on, so they are never
+# built. Check again when keyring is updated: `cargo tree --target all -i zbus` must print nothing.
+ignore = [
+  "RUSTSEC-2026-0370", # zvariant
+  "RUSTSEC-2026-0371", # zbus_names
+  "RUSTSEC-2026-0372", # zvariant_derive
+]

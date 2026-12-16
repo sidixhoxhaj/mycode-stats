@@ -71,6 +71,28 @@ The only other network request is a download of the public LiteLLM price list
 
 This is a private project. Open an issue in the repo, or tell the owner directly.
 
+## Dependencies (supply chain)
+
+Most attacks through libraries publish a poisoned new version that runs code when it's installed or
+built. So:
+
+- **Locked versions.** `package-lock.json` and `Cargo.lock` are committed. CI installs with `npm ci`, and
+  tests and release builds run with `--locked`, so a build fails instead of picking up a version nobody
+  tested.
+- **No install scripts.** `.npmrc` sets `ignore-scripts=true`. The two packages that have scripts
+  (`esbuild`, `fsevents`) ship prebuilt binaries and work without them.
+- **Pinned GitHub Actions.** Every action is pinned to a commit, not a tag that can be moved. The
+  release workflow can write to releases, so this matters most there.
+- **Token out of reach where possible.** Checkouts don't keep the GitHub token in `.git`. The release
+  build step still has a token that can write releases while build scripts run (tauri-action builds
+  and uploads in one step); splitting build and publish into separate jobs would remove that.
+- **Audits.** CI runs `cargo audit` (RustSec) and `npm audit` on every push and weekly. Ignored
+  advisories are listed with a reason in `.cargo/audit.toml`, and CI fails if the ignored crates start
+  being built.
+- **Slow updates.** Dependabot proposes updates weekly, only for releases at least 7 days old.
+- **Few dependencies.** New ones need a reason in an ADR (AGENTS.md). Only 6 npm packages ship in
+  the app; the rest are build tools.
+
 ## For contributors (and AI agents)
 
 Any change that adds a field to the synced rows, a new network destination, or a new file on disk needs
