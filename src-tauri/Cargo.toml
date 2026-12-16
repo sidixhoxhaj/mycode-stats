@@ -1,0 +1,27 @@
+[package]
+name = "mycode-stats"
+version = "1.0.0"
+description = "Usage and token cost dashboard for Claude Code and Codex"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "mycode_stats_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+mycode-core = { path = "../crates/core" }
+tauri = { version = "2", features = ["tray-icon", "macos-private-api"] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri-plugin-autostart = "2"
+tauri-plugin-updater = "2" # signed updates (ADR 0017)
+
+# Login item on macOS (ADR 0021). Both were already built, through the autostart plugin and tauri.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+smappservice-rs = "0.1"

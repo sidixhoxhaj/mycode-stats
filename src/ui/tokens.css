@@ -1,0 +1,342 @@
+/*
+ * Design tokens: the single source of truth for color, type, shape and depth.
+ *
+ *   1. Brand     Prompt Blue ramp. Same on every platform.
+ *   2. Semantic  What a value is for (--surface-1, --text-secondary, --radius-card…).
+ *                Components use only these, never raw colors.
+ *   3. Platform  html[data-platform="macos|windows|linux"] remaps the semantic layer so one
+ *                component tree looks native on each OS. Set by src/ui/platform.ts.
+ *
+ * Light and dark follow the system setting. Source: the "MyCode Stats – current design" canvas.
+ * See docs/adr/0013-shared-ui-kit-platform-themes.md.
+ */
+
+/* ---- 1. Brand ---- */
+:root {
+  --blue-50: #e8f2ff;
+  --blue-100: #cde2ff;
+  --blue-200: #a1c9ff;
+  --blue-300: #6cabff;
+  --blue-400: #3b91ff;
+  --blue-500: #147af5; /* icon fill */
+  --blue-600: #0070e8;
+  --blue-700: #0066d6; /* accent, light: 5.0:1 on the window; white on it 5.4:1 */
+  --blue-800: #0055b3;
+  --blue-900: #003d82;
+  --blue-dark-accent: #5eacff; /* accent, dark: 7.1:1 on dark windows */
+  --icon-gradient: linear-gradient(180deg, #2b8cff 0%, #0058c9 100%);
+}
+
+/* ---- 2. Semantic. Light; macOS values are the default ---- */
+:root {
+  color-scheme: light dark;
+
+  /* type */
+  --font-ui: -apple-system, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --text-body: 13px;
+  --text-small: 12px;
+  --text-caption: 11px;
+  --title-size: 15px;
+  --title-weight: 600;
+  --heading-weight: 600;
+
+  /* surfaces */
+  --bg: #f5f5f7;
+  --sidebar-bg: rgba(235, 235, 237, 0.9);
+  --content-bg: #f5f5f7;
+  --surface-1: #ffffff;   /* cards */
+  --surface-2: #f5f5f7;   /* sunken tiles inside a card */
+  --group-bg: var(--surface-1);
+  --glass: rgba(245, 245, 247, 0.72);
+  --glass-strong: rgba(255, 255, 255, 0.86);
+  --glass-edge: rgba(0, 0, 0, 0.07);
+
+  /* text: each passes 4.5:1 on --surface-1 and --surface-2 */
+  --text-primary: #1d1d1f;
+  --text-secondary: #5f5f64;
+  --text-tertiary: #6b6b70;
+
+  /* lines */
+  --border: rgba(0, 0, 0, 0.08);
+  --sep: rgba(0, 0, 0, 0.07);
+  --grid: rgba(0, 0, 0, 0.05);
+  --baseline: rgba(0, 0, 0, 0.12);
+  --track: rgba(0, 0, 0, 0.08);
+  --empty: rgba(0, 0, 0, 0.06);
+  --hover: rgba(0, 0, 0, 0.04);
+
+  /* controls */
+  --control: rgba(118, 118, 128, 0.12);
+  --control-on: #ffffff;
+  --control-text: #48484a;
+  --sys-accent: #0070f5;      /* selection, switches, focus; follows the OS where it can */
+  --link: var(--blue-700);
+  --accent: var(--blue-700);  /* primary buttons, progress */
+  --accent-text: #ffffff;
+
+  /* data: Claude Code dark, Codex light; sequential ramps are one hue */
+  --series-claude: var(--blue-700);
+  --series-codex: var(--blue-300);
+  --bar: var(--blue-700);
+  --seq-0: var(--blue-100); --seq-1: var(--blue-200); --seq-2: var(--blue-300); --seq-3: var(--blue-400);
+  --seq-4: var(--blue-500); --seq-5: var(--blue-800); --seq-6: var(--blue-900);
+
+  /* status */
+  --bad: #c62828;
+  --bad-bg: #fdecec;
+  --bad-fill: #c5281c;       /* destructive button; white text 5.6:1 */
+  --bad-zone-bg: #fff8f7;    /* danger zone card */
+  --bad-zone-edge: #e5a39d;
+  --bad-zone-title: #a1261e;
+  --warn: #a15c00;
+  --sync-on: #32ade6;        /* the sync icon when sync is on */
+
+  /* tinted icon circles and badges: background, ink */
+  --tint-blue-bg: #e4f3fb;   --tint-blue: #0a6c96;
+  --tint-green-bg: #e0f3ea;  --tint-green: #0b6b4a;
+  --tint-purple-bg: #e9e8fb; --tint-purple: #4a41a8;
+  --accent-tint-bg: #e5effb; --accent-tint: #00468f;
+  --tint-orange-bg: #fcebe1; --tint-orange: #a3410c;
+  --tint-yellow-bg: #fbf0d0; --tint-yellow: #7a5600;
+  --avatar-bg: linear-gradient(170deg, #8e8e93, #636366);
+
+  /* shape and depth */
+  --radius-card: 18px;
+  --radius-inner: 14px;
+  --radius-control: 999px;
+  --radius-segment: 999px;
+  --radius-row: 8px;
+  --shadow-card: 0 0 0 0.5px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.04);
+  --shadow-raised: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.12);
+  --shadow-popover: 0 1px 2px rgba(0, 0, 0, 0.05), 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1e1e1e;
+    --sidebar-bg: rgba(40, 40, 42, 0.9);
+    --content-bg: #1e1e1e;
+    --surface-1: #2c2c2e;
+    --surface-2: #232325;
+    --glass: rgba(30, 30, 30, 0.72);
+    --glass-strong: rgba(44, 44, 46, 0.86);
+    --glass-edge: rgba(255, 255, 255, 0.08);
+    --text-primary: #f5f5f7;
+    --text-secondary: #a1a1a6;
+    --text-tertiary: #98989d;
+    --border: rgba(255, 255, 255, 0.08);
+    --sep: rgba(255, 255, 255, 0.08);
+    --grid: rgba(255, 255, 255, 0.07);
+    --baseline: rgba(255, 255, 255, 0.18);
+    --track: rgba(255, 255, 255, 0.1);
+    --empty: rgba(255, 255, 255, 0.07);
+    --hover: rgba(255, 255, 255, 0.05);
+    --control: rgba(118, 118, 128, 0.24);
+    --control-on: #636366;
+    --control-text: #d1d1d6;
+    --sys-accent: #0a84ff;
+    --link: var(--blue-dark-accent);
+    --accent: var(--blue-dark-accent);
+    --accent-text: #00224d;
+    --series-claude: var(--blue-400);
+    --series-codex: var(--blue-200);
+    --bar: var(--blue-400);
+    --seq-0: var(--blue-900); --seq-1: var(--blue-800); --seq-2: var(--blue-600); --seq-3: var(--blue-400);
+    --seq-4: var(--blue-300); --seq-5: var(--blue-200); --seq-6: var(--blue-100);
+    --bad: #ff8a80;
+    --bad-bg: #3a1d1d;
+    --bad-fill: #d93a2e;
+    --bad-zone-bg: #2a1816;
+    --bad-zone-edge: #6b2c27;
+    --bad-zone-title: #ff8a80;
+    --warn: #f0b35a;
+    --sync-on: #2a9fd6;
+    --tint-blue-bg: #13303d;   --tint-blue: #7cc8ec;
+    --tint-green-bg: #12302a;  --tint-green: #6fd3a8;
+    --tint-purple-bg: #29264d; --tint-purple: #b7b1f7;
+    --accent-tint-bg: #14315a; --accent-tint: #a8d0ff;
+    --tint-orange-bg: #3a2216; --tint-orange: #f5a77a;
+    --tint-yellow-bg: #362c10; --tint-yellow: #f0cd6a;
+    --shadow-card: 0 0 0 0.5px rgba(255, 255, 255, 0.06);
+    --shadow-raised: 0 0 0 0.5px rgba(0, 0, 0, 0.3), 0 1px 3px rgba(0, 0, 0, 0.3);
+    --shadow-popover: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+}
+
+/* macOS: use the accent the user picked in System Settings. */
+@supports (color: -apple-system-control-accent) {
+  html[data-platform="macos"] { --sys-accent: -apple-system-control-accent; }
+}
+
+/* ---- 3a. Windows 11 (Fluent): 1px strokes, small radii, Segoe, larger page titles ---- */
+html[data-platform="windows"] {
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --title-size: 20px;
+  --bg: #f3f3f3;
+  --sidebar-bg: #f3f3f3;
+  --content-bg: #f9f9f9;
+  --surface-1: #ffffff;
+  --surface-2: #f6f6f6;
+  --glass: rgba(249, 249, 249, 0.72);
+  --text-primary: #1b1b1b;
+  --text-secondary: #5d5d5d;
+  --text-tertiary: #616161;
+  --border: rgba(0, 0, 0, 0.06);
+  --control: rgba(0, 0, 0, 0.045);
+  --control-on: #ffffff;
+  --control-text: #1b1b1b;
+  --sys-accent: #005fb8;
+  --link: #005fb8;
+  --radius-card: 8px;
+  --radius-inner: 4px;
+  --radius-control: 4px;
+  --radius-segment: 3px;
+  --radius-row: 4px;
+  --shadow-card: 0 0 0 1px rgba(0, 0, 0, 0.06);
+  --shadow-raised: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 0 rgba(0, 0, 0, 0.14);
+}
+@media (prefers-color-scheme: dark) {
+  html[data-platform="windows"] {
+    --bg: #202020;
+    --sidebar-bg: #202020;
+    --content-bg: #272727;
+    --surface-1: #2d2d2d;
+    --surface-2: #262626;
+    --glass: rgba(39, 39, 39, 0.72);
+    --text-primary: #ffffff;
+    --text-secondary: #c5c5c5;
+    --text-tertiary: #b5b5b5;
+    --border: rgba(255, 255, 255, 0.08);
+    --control: rgba(255, 255, 255, 0.06);
+    --control-on: #3a3a3a;
+    --control-text: #ffffff;
+    --sys-accent: #60cdff;
+    --link: #60cdff;
+    --shadow-card: 0 0 0 1px rgba(0, 0, 0, 0.3);
+    --shadow-raised: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 1px 0 rgba(0, 0, 0, 0.3);
+  }
+}
+
+/* ---- 3b. Linux (GNOME / libadwaita): layered soft shadows, 12px cards, bolder headings ---- */
+html[data-platform="linux"] {
+  --font-ui: "Adwaita Sans", Inter, Cantarell, system-ui, sans-serif;
+  --title-weight: 700;
+  --heading-weight: 700;
+  --bg: #fafafb;
+  --sidebar-bg: #ebebed;
+  --content-bg: #fafafb;
+  --surface-1: #ffffff;
+  --surface-2: #f3f3f5;
+  --glass: rgba(250, 250, 251, 0.72);
+  --text-primary: #2e2e33;
+  --text-secondary: #5e5e64;
+  --text-tertiary: #5a5a60;
+  --border: rgba(0, 0, 6, 0.07);
+  --control: rgba(0, 0, 6, 0.08);
+  --control-on: #ffffff;
+  --control-text: #2e2e33;
+  --sys-accent: #1c71d8;
+  --link: #1c71d8;
+  --radius-card: 12px;
+  --radius-inner: 9px;
+  --radius-control: 9px;
+  --radius-segment: 6px;
+  --radius-row: 9px;
+  --shadow-card: 0 0 0 1px rgba(0, 0, 6, 0.03), 0 1px 3px 1px rgba(0, 0, 6, 0.07), 0 2px 6px 2px rgba(0, 0, 6, 0.03);
+  --shadow-raised: 0 0 0 1px rgba(0, 0, 6, 0.03), 0 1px 3px 1px rgba(0, 0, 6, 0.07);
+}
+@media (prefers-color-scheme: dark) {
+  html[data-platform="linux"] {
+    --bg: #222226;
+    --sidebar-bg: #2e2e32;
+    --content-bg: #222226;
+    --surface-1: #36363a;
+    --surface-2: #2a2a2e;
+    --glass: rgba(34, 34, 38, 0.72);
+    --text-primary: #ffffff;
+    --text-secondary: #b0b0b6;
+    --text-tertiary: #a8a8ae;
+    --border: rgba(255, 255, 255, 0.07);
+    --control: rgba(255, 255, 255, 0.1);
+    --control-on: #4a4a4f;
+    --control-text: #ffffff;
+    --sys-accent: #78aeed;
+    --link: #78aeed;
+    --shadow-card: 0 0 0 1px rgba(0, 0, 6, 0.36), 0 1px 3px 1px rgba(0, 0, 0, 0.2);
+    --shadow-raised: 0 0 0 1px rgba(0, 0, 6, 0.36);
+  }
+}
+
+/* ---- Component tokens that differ per platform ---- */
+:root {
+  --tile-claude: #c4541b;   /* tool identity tiles (letter "C"); white text 4.9:1 */
+  --tile-codex: #1f6fc9;    /* letter "X"; white text 5.0:1 */
+  --switch-w: 40px;
+  --switch-h: 24px;
+  --switch-pad: 2px;
+  --switch-knob: 20px;
+  --switch-on: #34c759;
+  --switch-off: rgba(120, 120, 128, 0.28);
+  --switch-knob-off: #ffffff;
+  --switch-ring-off: none;
+  --control-h: 28px;
+}
+html[data-platform="windows"] {
+  --switch-w: 40px;
+  --switch-h: 20px;
+  --switch-pad: 4px;
+  --switch-knob: 12px;
+  --switch-on: var(--sys-accent);
+  --switch-off: transparent;
+  --switch-knob-off: var(--text-secondary);
+  --switch-ring-off: inset 0 0 0 1px rgba(0, 0, 0, 0.45);
+}
+html[data-platform="linux"] {
+  --switch-w: 46px;
+  --switch-h: 26px;
+  --switch-pad: 3px;
+  --switch-knob: 20px;
+  --switch-on: var(--sys-accent);
+  --switch-off: rgba(0, 0, 6, 0.2);
+}
+@media (prefers-color-scheme: dark) {
+  :root { --switch-on: #30d158; }
+  html[data-platform="windows"] { --switch-on: var(--sys-accent); --switch-ring-off: inset 0 0 0 1px rgba(255, 255, 255, 0.55); }
+  html[data-platform="linux"] { --switch-on: var(--sys-accent); --switch-off: rgba(255, 255, 255, 0.2); }
+}
+
+/* Sidebar rows. macOS fills the selected row with the accent; Windows marks it with a small
+   accent pill; GNOME tints it grey. */
+:root {
+  --nav-on-bg: var(--sys-accent);
+  --nav-on-text: #ffffff;
+  --nav-on-sub: #ffffff;
+  --nav-icon-bg: #dbdcdd;
+  --nav-icon-color: #6e6e73;
+  --nav-icon-on-bg: rgba(255, 255, 255, 0.86);
+  --nav-icon-on-color: var(--sys-accent);
+  --nav-pill: none;
+}
+html[data-platform="windows"] {
+  --nav-on-bg: rgba(0, 0, 0, 0.045);
+  --nav-on-text: var(--text-primary);
+  --nav-on-sub: var(--text-secondary);
+  --nav-icon-bg: transparent;
+  --nav-icon-color: var(--text-secondary);
+  --nav-icon-on-bg: transparent;
+  --nav-pill: var(--sys-accent);
+}
+html[data-platform="linux"] {
+  --nav-on-bg: rgba(0, 0, 6, 0.1);
+  --nav-on-text: var(--text-primary);
+  --nav-on-sub: var(--text-secondary);
+  --nav-icon-bg: transparent;
+  --nav-icon-color: #46464c;
+  --nav-icon-on-bg: transparent;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --nav-icon-bg: rgba(255, 255, 255, 0.12); --nav-icon-color: #a1a1a6; }
+  html[data-platform="windows"] { --nav-on-bg: rgba(255, 255, 255, 0.06); --nav-icon-bg: transparent; --nav-icon-color: var(--text-secondary); }
+  html[data-platform="linux"] { --nav-on-bg: rgba(255, 255, 255, 0.1); --nav-icon-bg: transparent; --nav-icon-color: #c0c0c6; }
+}

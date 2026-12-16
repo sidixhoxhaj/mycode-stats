@@ -1,0 +1,164 @@
+name: Release
+
+# Builds installers for macOS (Apple Silicon + Intel), Windows and Linux, then publishes them with
+# signed updates (ADR 0017). Bump "version" in src-tauri/tauri.conf.json first, then run it from
+# the Actions tab, or push a tag like v1.1.0 that matches that version.
+#
+# Two stages, so build scripts never see a secret:
+#   build    read-only token, no signing key. Builds and uploads the files as workflow artifacts.
+#   publish  signs the update files, checks the signatures against the app's public key, writes
+#            latest.json and creates the release. Runs no project build code.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Downloads: .dmg per Mac chip, -setup.exe (Windows), .deb (Ubuntu/Debian) and .rpm (Fedora).
+          - id: mac-arm
+            platform: macos-latest
+            target: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin --bundles app,dmg
+          - id: mac-intel
+            platform: macos-latest
+            target: x86_64-apple-darwin
+            args: --target x86_64-apple-darwin --bundles app,dmg
+          - id: windows
+            platform: windows-latest
+            args: --bundles nsis
+          - id: linux
+            platform: ubuntu-22.04
+            args: --bundles deb,rpm
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false # don't leave the GitHub token in .git for build scripts
+
+      - name: Linux dependencies
+        if: matrix.id == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev pkg-config
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target || '' }}
+
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+
+      - run: npm ci
+
+      # Fail instead of building with dependency versions nobody tested.
+      - run: cargo fetch --locked
+
+      - run: npx tauri build ${{ matrix.args }} -- --locked
+
+      # Final download names, and the files the updater uses: the zipped .app on macOS, the
+      # installer itself on Windows. Linux .deb/.rpm installs update by hand.
+      - name: Collect files
+        shell: bash
+        run: |
+          set -euo pipefail
+          v=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          mkdir out
+          case "${{ matrix.id }}" in
+            mac-arm|mac-intel)
+              b="target/${{ matrix.target }}/release/bundle"
+              if [ "${{ matrix.id }}" = mac-arm ]; then chip=Mac-Apple-Silicon; arch=aarch64; else chip=Mac-Intel; arch=x64; fi
+              cp "$b"/dmg/*.dmg "out/MyCode.Stats_${v}_${chip}.dmg"
+              # No ._ files or extended attributes: they would break the app's signature seal.
+              COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs -czf "out/MyCode.Stats_${v}_${arch}.app.tar.gz" -C "$b/macos" "MyCode Stats.app"
+              ;;
+            windows)
+              cp target/release/bundle/nsis/*-setup.exe "out/MyCode.Stats_${v}_x64-setup.exe"
+              ;;
+            linux)
+              cp target/release/bundle/deb/*.deb "out/MyCode.Stats_${v}_amd64.deb"
+              cp target/release/bundle/rpm/*.rpm "out/MyCode.Stats-${v}-1.x86_64.rpm"
+              ;;
+          esac
+          ls -l out
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ matrix.id }}
+          path: out/*
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    # Only main or a version tag can become the update every install pulls.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    # The signing secrets live in this environment, limited to main and v* tags (see README).
+    environment: release
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # No npm cache: the build jobs write it, and this job shouldn't trust what they leave.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      # Only for `tauri signer`. Install scripts are off (.npmrc), so nothing from npm runs here
+      # except the Tauri CLI below.
+      - run: npm ci
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: Sign the update files
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          v=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          for f in release/*.app.tar.gz release/*-setup.exe; do
+            npx tauri signer sign --app-version "$v" "$f"
+          done
+
+      - name: Check signatures and write latest.json
+        run: |
+          v=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          echo "TAG=v$v" >> "$GITHUB_ENV"
+          node scripts/release-manifest.mjs release "v$v" "${{ github.repository }}" \
+            "See what's new: https://github.com/${{ github.repository }}/releases/tag/v$v"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" = tag ] && [ "$REF_NAME" != "$TAG" ]; then
+            echo "Tag $REF_NAME doesn't match the app version ($TAG)."; exit 1
+          fi
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "MyCode Stats $TAG" \
+            --notes "Download the file for your system: Mac-Apple-Silicon.dmg (M1 and newer) or Mac-Intel.dmg for macOS, -setup.exe for Windows, .deb for Ubuntu and Debian, .rpm for Fedora. Installed versions update themselves on Mac and Windows." \
+            release/*.dmg release/*-setup.exe release/*.app.tar.gz release/*.deb release/*.rpm release/latest.json

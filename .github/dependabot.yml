@@ -1,0 +1,16 @@
+# Security fixes only: a limit of 0 turns off the routine update PRs, while fixes for known
+# vulnerabilities (Dependabot security updates) still open one. Other updates are done by hand.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 0
+  - package-ecosystem: cargo
+    directory: /
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 0
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 0
