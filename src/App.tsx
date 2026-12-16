@@ -78,7 +78,7 @@ export default function App() {
 
   // Keep the menu bar / tray menu up to date (all synced devices, local time).
   useEffect(() => {
-    if (data) api.setTraySummary(traySummary(data.records, data.limits ?? [])).catch(() => {});
+    if (data) api.setTraySummary(traySummary(data.records, data.limits ?? [], data.generated_at)).catch(() => {});
   }, [data]);
 
   const go = (v: ViewId) => {

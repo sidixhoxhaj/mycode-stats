@@ -675,20 +675,40 @@ fn tray_glyph(rgb: [u8; 3]) -> tauri::image::Image<'static> {
     tauri::image::Image::new_owned(px, N, N)
 }
 
-/// What the menu bar menu shows; computed by the UI (stats.ts) from all synced devices.
-#[derive(Deserialize)]
+/// What the menu bar shows; computed by the UI (stats.ts) from all synced devices.
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
 struct TraySummary {
     today: String,
+    /// Unix seconds when the numbers were read.
+    updated: i64,
     accounts: Vec<TrayAccount>,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
 struct TrayAccount {
+    tool: String,
+    profile: String,
+    /// "Personal · me@personal.dev": the label of the native menu (Linux).
     account: String,
+    email: String,
     today: String,
     week: String,
+    /// Current 5-hour limit use (0–100), if known.
+    session: Option<f64>,
     limits: Vec<String>,
 }
+
+/// The latest summary, for the popover to read when it opens.
+#[cfg(desktop)]
+static TRAY_SUMMARY: Mutex<Option<TraySummary>> = Mutex::new(None);
+
+/// Linux trays (AppIndicator) only show native menus; macOS and Windows get the popover.
+#[cfg(desktop)]
+const TRAY_POPOVER: bool = cfg!(any(target_os = "macos", target_os = "windows"));
+#[cfg(desktop)]
+const POPOVER_WIDTH: f64 = 316.0;
 
 #[cfg(desktop)]
 fn tray_menu<R: tauri::Runtime, M: Manager<R>>(
@@ -746,15 +766,10 @@ fn tray_menu<R: tauri::Runtime, M: Manager<R>>(
         true,
         None::<&str>,
     )?)?;
-    let settings = if cfg!(target_os = "macos") {
-        "Settings…"
-    } else {
-        "Settings"
-    };
     menu.append(&MenuItem::with_id(
         app,
         "settings",
-        settings,
+        "Settings",
         true,
         None::<&str>,
     )?)?;
@@ -768,15 +783,175 @@ fn tray_menu<R: tauri::Runtime, M: Manager<R>>(
     Ok(menu)
 }
 
-/// Updates the menu bar menu with the latest numbers.
+/// Updates the menu bar with the latest numbers.
 #[tauri::command]
 fn set_tray_summary(app: AppHandle, summary: TraySummary) -> Result<(), String> {
     #[cfg(desktop)]
-    if let Some(tray) = app.tray_by_id("main") {
-        let menu = tray_menu(&app, Some(&summary)).map_err(|e| e.to_string())?;
-        tray.set_menu(Some(menu)).map_err(|e| e.to_string())?;
+    {
+        if TRAY_POPOVER {
+            let _ = app.emit_to("tray", "tray-summary", &summary);
+        } else if let Some(tray) = app.tray_by_id("main") {
+            let menu = tray_menu(&app, Some(&summary)).map_err(|e| e.to_string())?;
+            tray.set_menu(Some(menu)).map_err(|e| e.to_string())?;
+        }
+        *TRAY_SUMMARY.lock().unwrap() = Some(summary);
     }
+    #[cfg(not(desktop))]
     let _ = (&app, &summary);
+    Ok(())
+}
+
+/// The latest numbers, for the popover.
+#[tauri::command]
+fn get_tray_summary() -> Option<TraySummary> {
+    #[cfg(desktop)]
+    return TRAY_SUMMARY.lock().unwrap().clone();
+    #[cfg(not(desktop))]
+    None
+}
+
+/// A popover button: open the app, open Settings, or quit; or Escape (hide).
+#[tauri::command]
+fn tray_action(app: AppHandle, action: String) {
+    #[cfg(desktop)]
+    {
+        hide_popover(&app);
+        match action.as_str() {
+            "quit" => {
+                QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
+                app.exit(0);
+            }
+            "settings" => {
+                show_window(&app);
+                let _ = app.emit("navigate", "settings");
+            }
+            "hide" => {}
+            _ => show_window(&app),
+        }
+    }
+    let _ = (&app, &action);
+}
+
+/// The popover's content height in logical pixels, so the window fits it.
+#[tauri::command]
+fn tray_resize(app: AppHandle, height: f64) {
+    #[cfg(desktop)]
+    if let Some(w) = app.get_webview_window("tray") {
+        let h = height.clamp(120.0, 640.0);
+        let _ = w.set_size(tauri::LogicalSize::new(POPOVER_WIDTH, h));
+        if let Some(anchor) = *POPOVER_ANCHOR.lock().unwrap() {
+            place_popover(&w, anchor);
+        }
+    }
+    let _ = (&app, height);
+}
+
+/// Where the tray icon is (physical pixels: x, y, width, height), to place the popover by it.
+#[cfg(desktop)]
+static POPOVER_ANCHOR: Mutex<Option<(f64, f64, f64, f64)>> = Mutex::new(None);
+/// When the popover last hid. A click on the icon right after it closes the popover (the click
+/// takes focus away first), so it shouldn't open it again.
+#[cfg(desktop)]
+static POPOVER_HIDDEN: Mutex<Option<Instant>> = Mutex::new(None);
+
+#[cfg(desktop)]
+fn hide_popover(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("tray") {
+        if w.is_visible().unwrap_or(false) {
+            let _ = w.hide();
+            *POPOVER_HIDDEN.lock().unwrap() = Some(Instant::now());
+        }
+    }
+}
+
+/// Centers the popover under the icon (macOS menu bar) or above it (Windows taskbar), inside the screen.
+#[cfg(desktop)]
+fn place_popover(w: &tauri::WebviewWindow, (x, y, iw, ih): (f64, f64, f64, f64)) {
+    let Ok(size) = w.outer_size() else { return };
+    let (pw, ph) = (size.width as f64, size.height as f64);
+    let scale = w.scale_factor().unwrap_or(1.0);
+    let gap = 6.0 * scale;
+    let mut px = x + iw / 2.0 - pw / 2.0;
+    // The taskbar is usually at the bottom on Windows; the menu bar is at the top on macOS.
+    let mut py = if cfg!(target_os = "windows") {
+        y - ph - gap
+    } else {
+        y + ih + gap
+    };
+    if let Ok(Some(m)) = w.monitor_from_point(x + iw / 2.0, y + ih / 2.0) {
+        let area = m.work_area();
+        let (ax, ay) = (area.position.x as f64, area.position.y as f64);
+        let (aw, ah) = (area.size.width as f64, area.size.height as f64);
+        px = px.clamp(ax + gap, (ax + aw - pw - gap).max(ax + gap));
+        if py + ph > ay + ah || py < ay {
+            // A taskbar at the top: open below the icon instead.
+            py = if y + ih + gap + ph <= ay + ah {
+                y + ih + gap
+            } else {
+                (ay + ah - ph - gap).max(ay)
+            };
+        }
+    }
+    let _ = w.set_position(tauri::PhysicalPosition::new(px, py));
+}
+
+#[cfg(desktop)]
+fn toggle_popover(app: &AppHandle, rect: tauri::Rect) {
+    let Some(w) = app.get_webview_window("tray") else {
+        return;
+    };
+    if w.is_visible().unwrap_or(false) {
+        hide_popover(app);
+        return;
+    }
+    if POPOVER_HIDDEN
+        .lock()
+        .unwrap()
+        .is_some_and(|t| t.elapsed() < Duration::from_millis(300))
+    {
+        return;
+    }
+    let scale = w.scale_factor().unwrap_or(1.0);
+    let pos = rect.position.to_physical::<f64>(scale);
+    let size = rect.size.to_physical::<f64>(scale);
+    let anchor = (pos.x, pos.y, size.width, size.height);
+    *POPOVER_ANCHOR.lock().unwrap() = Some(anchor);
+    place_popover(&w, anchor);
+    let _ = w.show();
+    let _ = w.set_focus();
+    let _ = app.emit_to("tray", "tray-opened", ());
+}
+
+/// The popover window: borderless, out of the Dock and taskbar, hidden until the icon is clicked.
+#[cfg(desktop)]
+fn build_popover(app: &tauri::App) -> tauri::Result<()> {
+    let mut b =
+        tauri::WebviewWindowBuilder::new(app, "tray", tauri::WebviewUrl::App("index.html".into()))
+            .title("MyCode Stats")
+            .inner_size(POPOVER_WIDTH, 360.0)
+            .decorations(false)
+            .resizable(false)
+            .maximizable(false)
+            .minimizable(false)
+            .skip_taskbar(true)
+            .always_on_top(true)
+            .visible(false)
+            .shadow(true);
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::utils::config::WindowEffectsConfig;
+        use tauri::window::{Effect, EffectState};
+        b = b
+            .transparent(true)
+            .visible_on_all_workspaces(true)
+            .effects(WindowEffectsConfig {
+                effects: vec![Effect::Popover],
+                state: Some(EffectState::Active),
+                radius: Some(12.0),
+                ..Default::default()
+            });
+    }
+    b.build()?;
     Ok(())
 }
 
@@ -784,25 +959,40 @@ fn set_tray_summary(app: AppHandle, summary: TraySummary) -> Result<(), String> 
 /// so it can keep tracking account switches. Clicking it shows today's usage.
 #[cfg(desktop)]
 fn desktop_setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    use tauri::tray::TrayIconBuilder;
+    use tauri::tray::{MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
-    let menu = tray_menu(app, None)?;
-    let mut tray = TrayIconBuilder::with_id("main")
-        .tooltip("MyCode Stats")
-        .menu(&menu)
-        .show_menu_on_left_click(true)
-        .on_menu_event(|app, e| match e.id.as_ref() {
-            "quit" => {
-                QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
-                app.exit(0);
-            }
-            "settings" => {
-                show_window(app);
-                let _ = app.emit("navigate", "settings");
-            }
-            id if id.starts_with("open") => show_window(app),
-            _ => {}
-        });
+    let mut tray = TrayIconBuilder::with_id("main").tooltip("MyCode Stats");
+    if TRAY_POPOVER {
+        build_popover(app)?;
+        tray = tray
+            .show_menu_on_left_click(false)
+            .on_tray_icon_event(|icon, e| {
+                if let TrayIconEvent::Click {
+                    rect,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = e
+                {
+                    toggle_popover(icon.app_handle(), rect);
+                }
+            });
+    } else {
+        tray = tray
+            .menu(&tray_menu(app, None)?)
+            .show_menu_on_left_click(true)
+            .on_menu_event(|app, e| match e.id.as_ref() {
+                "quit" => {
+                    QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
+                    app.exit(0);
+                }
+                "settings" => {
+                    show_window(app);
+                    let _ = app.emit("navigate", "settings");
+                }
+                id if id.starts_with("open") => show_window(app),
+                _ => {}
+            });
+    }
     if cfg!(target_os = "macos") {
         tray = tray.icon_templated(tray_glyph([0, 0, 0]));
     } else {
@@ -842,7 +1032,10 @@ pub fn run() {
             delete_machine_data,
             claude_limit_hooks,
             set_claude_limit_hooks,
-            set_tray_summary
+            set_tray_summary,
+            get_tray_summary,
+            tray_action,
+            tray_resize
         ]);
 
     #[cfg(desktop)]
@@ -852,11 +1045,18 @@ pub fn run() {
             Some(vec!["--hidden"]),
         ))
         .setup(|app| desktop_setup(app))
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match (window.label(), event) {
+            // The popover closes when you click anywhere else.
+            ("tray", tauri::WindowEvent::Focused(false)) => hide_popover(window.app_handle()),
+            ("tray", tauri::WindowEvent::CloseRequested { api, .. }) => {
+                api.prevent_close();
+                hide_popover(window.app_handle());
+            }
+            (_, tauri::WindowEvent::CloseRequested { api, .. }) => {
                 api.prevent_close();
                 to_background(window.app_handle());
             }
+            _ => {}
         });
 
     builder

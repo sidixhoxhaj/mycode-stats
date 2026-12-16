@@ -19,3 +19,5 @@ Claude Code). Never edit an accepted ADR's decision; write a new one that supers
 | [0011](0011-iphone-viewer-with-tauri.md) | iPhone app as a view-only Tauri build | Accepted |
 | [0012](0012-plan-limits.md) | Plan limits from Codex logs and the Claude Code status line | Accepted |
 | [0013](0013-shared-ui-kit-platform-themes.md) | One shared UI kit, skinned per platform with design tokens | Accepted |
+| [0014](0014-sync-limits-and-shared-settings.md) | Sync plan limits, profiles and added folders between devices | Accepted |
+| [0015](0015-tray-popover.md) | A popover window for the menu bar and tray | Accepted |

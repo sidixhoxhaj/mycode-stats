@@ -25,7 +25,8 @@
                   └────────────────────────────────────────────┘
                                        ▲
                      Supabase (optional): mycode_usage_hourly,
-                     mycode_sessions, mycode_machines (RLS)
+                     mycode_sessions, mycode_machines,
+                     mycode_limits, mycode_settings (RLS)
 ```
 
 The app is offline-first. Everything works without Supabase; sync only adds other machines' rows.
@@ -57,7 +58,10 @@ from Supabase ([ADR 0011](adr/0011-iphone-viewer-with-tauri.md)).
 - **Desktop vs phone:** `VIEW_ONLY = cfg!(mobile)` skips scanning and upload. Tray, autostart, hide-on-close
   and the login tracker are compiled only for desktop (`#[cfg(desktop)]`, `capabilities/desktop.json`).
 - **Tray + autostart:** closing the window hides it; the app keeps tracking from the tray. Optional
-  start at login with `--hidden`.
+  start at login with `--hidden`. On macOS and Windows the icon opens a popover window (`tray`,
+  `views/TrayPopover.tsx`); Linux gets a native menu ([ADR 0015](adr/0015-tray-popover.md)).
+- **Shared settings:** with sync on, profiles and `~/` folders sync through `mycode_settings` (newest
+  change wins) and plan limits through `mycode_limits` ([ADR 0014](adr/0014-sync-limits-and-shared-settings.md)).
 - **Files:** `settings.json` (config dir), `logins.json` (data dir), `prices.json` and
   `sync-cache.json` (cache dir). All written with `write_private` (0600 on Unix). The Supabase session
   lives in the OS keychain.

@@ -19,6 +19,20 @@ const demoSettings: Settings = {
   profiles: { profiles: ["Personal", "Work"], default_profile: "Personal", rules: [] },
 };
 
+/** Listens to an app event. Returns a function that stops listening. */
+function on<T>(event: string, fn: (payload: T) => void): () => void {
+  if (!inTauri) return () => {};
+  let stop = () => {};
+  let stopped = false;
+  import("@tauri-apps/api/event").then(({ listen }) =>
+    listen<T>(event, (e) => fn(e.payload)).then((un) => {
+      if (stopped) un();
+      else stop = un;
+    }),
+  );
+  return () => { stopped = true; stop(); };
+}
+
 export const api = {
   inTauri,
   /** True in the iPhone app (view-only). In a browser preview, add ?mobile=1 to the URL. */
@@ -79,16 +93,23 @@ export const api = {
   },
   /** Runs `fn` when the tray menu asks to show a view. Returns a function that stops listening. */
   onNavigate(fn: (view: string) => void): () => void {
-    if (!inTauri) return () => {};
-    let stop = () => {};
-    let stopped = false;
-    import("@tauri-apps/api/event").then(({ listen }) =>
-      listen<string>("navigate", (e) => fn(e.payload)).then((un) => {
-        if (stopped) un();
-        else stop = un;
-      }),
-    );
-    return () => { stopped = true; stop(); };
+    return on<string>("navigate", fn);
+  },
+  // ---- the menu bar / tray popover (its own window, labelled "tray") ----
+  async getTraySummary(): Promise<TraySummary | null> {
+    return inTauri ? call<TraySummary | null>("get_tray_summary") : null;
+  },
+  onTraySummary(fn: (s: TraySummary) => void): () => void {
+    return on<TraySummary>("tray-summary", fn);
+  },
+  onTrayOpened(fn: () => void): () => void {
+    return on<null>("tray-opened", fn);
+  },
+  async trayAction(action: "open" | "settings" | "quit" | "hide"): Promise<void> {
+    if (inTauri) await call("tray_action", { action });
+  },
+  async trayResize(height: number): Promise<void> {
+    if (inTauri) await call("tray_resize", { height });
   },
   async confirm(message: string): Promise<boolean> {
     if (!inTauri) return window.confirm(message);

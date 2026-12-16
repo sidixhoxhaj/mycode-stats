@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { TrayPopover } from "./views/TrayPopover";
 import { applyPlatform } from "./ui/platform";
 import "./ui/tokens.css";
 import "./ui/ui.css";
@@ -25,8 +26,14 @@ if (inTauri && !touch) {
   }
 }
 
+// The menu bar / tray popover is a second window of the same page (or ?tray in the browser preview).
+const label = (window as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } } })
+  .__TAURI_INTERNALS__?.metadata?.currentWindow?.label;
+const isTray = label === "tray" || (!inTauri && new URLSearchParams(window.location.search).has("tray"));
+if (isTray) document.documentElement.classList.add("tray-window");
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    {isTray ? <TrayPopover /> : <App />}
   </StrictMode>,
 );

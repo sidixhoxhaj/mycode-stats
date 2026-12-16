@@ -349,24 +349,40 @@ export function weekStart(ts: number): number {
 
 // ---- menu bar summary ----
 
-export interface TraySummary {
+export interface TrayAccount {
+  tool: Tool;
+  profile: string;
+  /** "Personal · me@personal.dev", the label in the native menu (Linux). */
+  account: string;
+  email: string;
   today: string;
-  /** "Personal · me@personal.dev" style label per account. */
-  accounts: { account: string; today: string; week: string; limits: string[] }[];
+  week: string;
+  /** Current 5-hour limit use (0-100), if known. */
+  session: number | null;
+  /** Native menu lines, e.g. "5-hour 39% · week 12%". */
+  limits: string[];
 }
 
-/** Today's total over all synced devices, and today / this week per account (local time). */
-export function traySummary(records: UsageRecord[], limits: LimitWindow[]): TraySummary {
+export interface TraySummary {
+  today: string;
+  /** Unix seconds when the numbers were read. */
+  updated: number;
+  accounts: TrayAccount[];
+}
+
+/** Today's total over all synced devices, and per tool and account: today, this week and the current limits. */
+export function traySummary(records: UsageRecord[], limits: LimitWindow[], updated: number): TraySummary {
   const now = Date.now() / 1000;
   const today = dayStart(now), week = weekStart(now);
   let total = 0;
-  const acc = new Map<string, { today: number; week: number; profile: string }>();
+  const acc = new Map<string, { tool: Tool; account: string; today: number; week: number; profile: string }>();
   for (const r of records) {
     if (r.hour < week) continue; // the week starts on or before today
     const t = tokensOf(r);
-    let a = acc.get(r.account);
-    if (!a) acc.set(r.account, (a = { today: 0, week: 0, profile: r.profile }));
-    if (r.hour >= week) a.week += t;
+    const k = `${r.tool}|${r.account}`;
+    let a = acc.get(k);
+    if (!a) acc.set(k, (a = { tool: r.tool, account: r.account, today: 0, week: 0, profile: r.profile }));
+    a.week += t;
     if (r.hour >= today) {
       a.today += t;
       total += t;
@@ -376,22 +392,25 @@ export function traySummary(records: UsageRecord[], limits: LimitWindow[]): Tray
   const current = limits.filter((w) => w.resets_at > now);
   return {
     today: fmtTokens(total),
-    accounts: [...acc.entries()]
-      .filter(([, a]) => a.week > 0)
-      .sort((a, b) => b[1].week - a[1].week)
+    updated,
+    accounts: [...acc.values()]
+      .filter((a) => a.week > 0)
+      .sort((a, b) => b.week - a.week)
       .slice(0, 6)
-      .map(([account, a]) => ({
-        account: a.profile ? `${a.profile} · ${account}` : account,
-        today: fmtTokens(a.today),
-        week: fmtTokens(a.week),
-        limits: (["claude-code", "codex"] as Tool[])
-          .map((tool) => {
-            const mine = current.filter((w) => w.tool === tool && w.account === account);
-            if (!mine.length) return "";
-            return `${toolName(tool)}: 5-hour ${pct(mine.find((w) => w.kind === "session"))} · week ${pct(mine.find((w) => w.kind === "week"))}`;
-          })
-          .filter(Boolean),
-      })),
+      .map((a) => {
+        const mine = current.filter((w) => w.tool === a.tool && w.account === a.account);
+        const session = mine.find((w) => w.kind === "session");
+        return {
+          tool: a.tool,
+          profile: a.profile,
+          account: `${toolName(a.tool)} · ${a.profile ? `${a.profile} · ` : ""}${a.account}`,
+          email: a.account,
+          today: fmtTokens(a.today),
+          week: fmtTokens(a.week),
+          session: session ? Math.round(session.used_percent) : null,
+          limits: mine.length ? [`5-hour ${pct(session)} · week ${pct(mine.find((w) => w.kind === "week"))}`] : [],
+        };
+      }),
   };
 }
 
