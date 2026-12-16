@@ -1,0 +1,221 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api } from "./api";
+import type { Dataset, LimitHook } from "./types";
+import { ALL, type Filters, applyFilters, fmtAgo, traySummary } from "./stats";
+import { platform } from "./ui";
+import { Sidebar, VIEWS, type SidebarStatus, type ViewId } from "./components/Sidebar";
+import { ShellContext } from "./components/Screen";
+import { rangeLabel } from "./components/Filters";
+import { Overview } from "./views/Overview";
+import { Projects } from "./views/Projects";
+import { Usage } from "./views/Usage";
+import { SettingsView } from "./views/Settings";
+import { Onboarding, needsOnboarding } from "./views/Onboarding";
+import { UpdateBanner } from "./components/UpdateBanner";
+import { useUpdates } from "./useUpdates";
+
+const stored = <T extends string>(key: string, fallback: T, allowed: readonly string[]): T => {
+  const v = localStorage.getItem(key);
+  return v && allowed.includes(v) ? (v as T) : fallback;
+};
+
+export interface FilterOptions {
+  accounts: string[];
+  machines: string[];
+  profiles: string[];
+  /** This device's name. */
+  local: string;
+  /** Any Codex usage or folder at all. Without it, Codex isn't mentioned. */
+  hasCodex: boolean;
+}
+
+export default function App() {
+  const [data, setData] = useState<Dataset | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [refreshMin, setRefreshMin] = useState(10);
+  const [autoUpdates, setAutoUpdates] = useState(false);
+  const [version, setVersion] = useState("");
+  const [hooks, setHooks] = useState<LimitHook[]>([]);
+  const [hookError, setHookError] = useState<string | null>(null);
+  const [view, setView] = useState<ViewId>(() => stored("view", "overview", VIEWS.map((v) => v.id)));
+  const [onboarding, setOnboarding] = useState(needsOnboarding);
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("sidebar") === "collapsed");
+  const [f, setF] = useState<Filters>({ range: "30d", tool: "all", account: ALL, machine: ALL, project: ALL, profile: ALL });
+
+  // Start on this device's usage, once its name is known.
+  const deviceSet = useRef(false);
+  useEffect(() => {
+    if (deviceSet.current || !data) return;
+    deviceSet.current = true;
+    if (data.machine) setF((f) => ({ ...f, machine: data.machine }));
+  }, [data]);
+
+  const load = useCallback(async (sync = true) => {
+    setLoading(true);
+    try {
+      setData(await api.loadData(sync));
+      setError(null);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const reloadSettings = useCallback(() => {
+    api.getSettings().then((s) => {
+      setRefreshMin(s.refresh_minutes || 10);
+      setAutoUpdates(s.check_updates ?? true);
+    });
+    api.claudeLimitHooks().then(setHooks).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    load(true);
+    reloadSettings();
+    api.appVersion().then(setVersion).catch(() => {});
+  }, [load, reloadSettings]);
+
+  const updates = useUpdates(autoUpdates);
+
+  useEffect(() => {
+    const id = setInterval(() => load(true), refreshMin * 60_000);
+    return () => clearInterval(id);
+  }, [load, refreshMin]);
+
+  // Keep the menu bar / tray menu up to date (all synced devices, local time).
+  useEffect(() => {
+    if (data) api.setTraySummary(traySummary(data.records, data.limits ?? [], data.generated_at)).catch(() => {});
+  }, [data]);
+
+  const go = (v: ViewId) => {
+    setView(v);
+    localStorage.setItem("view", v);
+  };
+  // The tray menu's Settings item.
+  useEffect(() => api.onNavigate((v) => { if (VIEWS.some((x) => x.id === v)) go(v as ViewId); }), []);
+
+  const toggleSidebar = useCallback(() => {
+    setCollapsed((c) => {
+      localStorage.setItem("sidebar", c ? "open" : "collapsed");
+      return !c;
+    });
+  }, []);
+
+  // Shortcuts: ⌘ on macOS, Ctrl elsewhere. Sidebar (⌃⌘S on macOS), refresh (R), settings (,).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = platform === "macos" ? e.metaKey : e.ctrlKey;
+      if (!mod) return;
+      const k = e.key.toLowerCase();
+      if (k === "s" && platform === "macos" && e.ctrlKey) toggleSidebar();
+      else if (k === "r" && !(platform === "macos" && e.ctrlKey)) load(true);
+      else if (k === ",") go("settings");
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [toggleSidebar, load]);
+
+  const trackClaudeLimits = async () => {
+    try {
+      setHooks(await api.setClaudeLimitHooks(true));
+      setHookError(null);
+    } catch (e) {
+      setHookError(String(e));
+    }
+  };
+
+  const records = data?.records ?? [];
+  const sessions = data?.sessions ?? [];
+  const options: FilterOptions = useMemo(() => {
+    const uniq = (k: (r: (typeof records)[number]) => string) => [...new Set(records.map(k))].sort();
+    const seen = new Set(records.map((r) => r.profile));
+    // Settings order first, then any profile only found in synced data.
+    const profiles = [...(data?.profiles ?? []).filter((p) => seen.has(p)), ...[...seen].filter((p) => !data?.profiles.includes(p)).sort()];
+    const machines = [...new Set([...records.map((r) => r.machine), ...(data?.machines ?? []).map((m) => m.name)])]
+      .filter(Boolean)
+      .sort((a, b) => Number(b === data?.machine) - Number(a === data?.machine) || a.localeCompare(b));
+    const hasCodex = records.some((r) => r.tool === "codex") || !!data?.sources.some((s) => s.tool === "codex");
+    return { accounts: uniq((r) => r.account), machines, profiles, local: data?.machine ?? "", hasCodex };
+  }, [records, data?.profiles, data?.machines, data?.machine, data?.sources]);
+  const filtered = useMemo(() => applyFilters(records, f), [records, f]);
+  const set = (p: Partial<Filters>) => setF((cur) => ({ ...cur, ...p }));
+  const syncProblem = !!(data?.sync.enabled && data.sync.error);
+  const device = data?.machine ?? "";
+
+  const status: SidebarStatus = useMemo(() => {
+    const devices = data?.machines.length ?? 0;
+    const accounts = new Set(records.map((r) => `${r.tool}|${r.account}`)).size;
+    const sub = `${devices} device${devices === 1 ? "" : "s"} · ${accounts} account${accounts === 1 ? "" : "s"}`;
+    if (error) return { tone: "warn", title: "Couldn't read usage", sub };
+    if (syncProblem) return { tone: "warn", title: "Sync has a problem", sub };
+    if (data?.sync.enabled && data.sync.last_push) return { tone: "ok", title: `Synced ${fmtAgo(data.sync.last_push)}`, sub };
+    if (data) return { tone: "off", title: `Updated ${fmtAgo(data.generated_at)}`, sub };
+    return { tone: "off", title: loading ? "Reading usage…" : "Not read yet", sub: "" };
+  }, [data, records, error, syncProblem, loading]);
+
+  const hasData = records.length > 0;
+  const notices = (
+    <>
+      <UpdateBanner updates={updates} />
+      {error && <div className="banner bad">{error}</div>}
+      {syncProblem && <div className="banner bad">Sync: {data?.sync.error}</div>}
+      {!error && data && !hasData && (
+        <div className="banner">
+          No Claude Code or Codex usage found on this device yet. Check the folders in Settings.
+        </div>
+      )}
+    </>
+  );
+
+  if (onboarding) {
+    return <Onboarding data={data} loading={loading} onLoad={() => load(true)} onDone={() => { setOnboarding(false); reloadSettings(); }} />;
+  }
+
+  return (
+    <ShellContext.Provider value={{ notices, collapsed, onShowSidebar: toggleSidebar }}>
+      <div className={`shell${collapsed ? " collapsed" : ""}`}>
+        <Sidebar
+          view={view}
+          onView={go}
+          device={device}
+          rangeLabel={rangeLabel(f.range)}
+          status={status}
+          loading={loading}
+          onRefresh={() => load(true)}
+          onToggle={toggleSidebar}
+        />
+        <main className="content">
+          {view === "overview" && (
+            <Overview
+              data={data}
+              records={records}
+              view={filtered}
+              f={f}
+              set={set}
+              options={options}
+              hooks={hooks}
+              hookError={hookError}
+              onTrackClaude={trackClaudeLimits}
+            />
+          )}
+          {view === "usage" && <Usage data={data} records={records} sessions={sessions} f={f} set={set} options={options} />}
+          {view === "projects" && <Projects records={records} f={f} set={set} options={options} />}
+          {view === "settings" && (
+            <SettingsView
+              data={data}
+              updates={updates}
+              version={version}
+              onSaved={(sync) => { reloadSettings(); load(sync); }}
+              onSyncNow={() => load(true)}
+              loading={loading}
+            />
+          )}
+        </main>
+      </div>
+    </ShellContext.Provider>
+  );
+}

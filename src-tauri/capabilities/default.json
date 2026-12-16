@@ -1,0 +1,35 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Main window permissions",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "dialog:allow-open",
+    "dialog:allow-ask",
+    "allow-app-info",
+    "allow-get-settings",
+    "allow-save-settings",
+    "allow-load-data",
+    "allow-sign-in",
+    "allow-sign-out",
+    "allow-supabase-overview",
+    "allow-supabase-project",
+    "allow-supabase-create-project",
+    "allow-supabase-wait-ready",
+    "allow-supabase-add-tables",
+    "allow-supabase-finish",
+    "allow-delete-machine-data",
+    "allow-clear-history",
+    "allow-autostart",
+    "allow-set-autostart",
+    "allow-claude-limit-hooks",
+    "allow-set-claude-limit-hooks",
+    "allow-set-tray-summary",
+    "allow-check-update",
+    "allow-install-update",
+    "core:window:allow-start-dragging"
+  ]
+}

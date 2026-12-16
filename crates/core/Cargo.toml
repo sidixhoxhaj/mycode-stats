@@ -1,0 +1,25 @@
+[package]
+name = "mycode-core"
+version = "1.0.0"
+edition = "2021"
+description = "Parses Claude Code and Codex logs into usage and cost stats"
+license = "MIT"
+
+[lib]
+name = "mycode_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mycode-stats-cli"
+path = "src/bin/cli.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] } # keeps key order when editing Claude Code settings.json
+jiff = { version = "1", default-features = false, features = ["std"] } # log timestamps; chrono is unmaintained (RUSTSEC-2026-0543)
+walkdir = "2"
+dirs = "7"
+gethostname = "0.5"
+base64 = "0.22"
+getrandom = "0.2" # already in the build through rustls; random database password (ADR 0016)
+ureq = { version = "2", default-features = false, features = ["tls", "json"] }

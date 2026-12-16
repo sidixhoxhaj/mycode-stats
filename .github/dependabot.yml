@@ -1,0 +1,21 @@
+# Weekly update PRs for npm, Cargo and GitHub Actions. A new release must be public for a week
+# before it is proposed: most poisoned versions are found and pulled within days. Security fixes
+# for known vulnerabilities still come right away (Dependabot alerts).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      npm: { patterns: ["*"] }
+  - package-ecosystem: cargo
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      cargo: { patterns: ["*"] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }

@@ -1,0 +1,523 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../api";
+import type { Dataset, LimitHook, Settings as S, Tool } from "../types";
+import { breakdown, fmtAgo, tildePath, toolName } from "../stats";
+import { Screen } from "../components/Screen";
+import { DesktopIcon, LaptopIcon } from "../components/Icons";
+import { Button, Card, CopyAddress, Dialog, ListRow, Pager, Segmented, Select, Switch, ToolTile, usePages } from "../ui";
+import { SupabaseConnect, projectHost } from "../components/SupabaseConnect";
+import { orderedProfiles, ProfileRule, useProfileEditor } from "../components/ProfileEditor";
+import { RELEASES_PAGE } from "../components/UpdateBanner";
+import type { Updates } from "../useUpdates";
+
+const REFRESH = [1, 5, 10, 15, 30, 60];
+
+/** Settings that save themselves shortly after each change, like System Settings. */
+function useSettings(onSaved: () => void, version: number) {
+  const [s, setS] = useState<S | null>(null);
+  const [saved, setSaved] = useState<"idle" | "saving" | "saved">("idle");
+  const timer = useRef<number | undefined>(undefined);
+  const pending = useRef(false);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  // Read again after every load: sync may have brought profiles or folders from another device.
+  // Not while a change waits to be saved, or the old copy would win.
+  useEffect(() => {
+    if (!pending.current) api.getSettings().then((x) => { if (!pending.current) setS(x); });
+  }, [version]);
+  const update = (p: Partial<S>) => {
+    if (!s) return;
+    const next = { ...s, ...p };
+    setS(next);
+    setSaved("saving");
+    pending.current = true;
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(async () => {
+      await api.saveSettings(next);
+      pending.current = false;
+      setSaved("saved");
+      onSaved();
+    }, 700);
+  };
+  /** Saves at once, cancelling a pending save (which would overwrite this one). */
+  const saveNow = async (next: S) => {
+    window.clearTimeout(timer.current);
+    pending.current = true;
+    setS(next);
+    await api.saveSettings(next).finally(() => { pending.current = false; });
+    setSaved("saved");
+  };
+  return { s, update, saveNow, saved };
+}
+
+/** A row with a label (and a line under it) on the left and a control on the right. */
+function Row({ label, sub, htmlFor, children }: { label: string; sub?: string; htmlFor?: string; children: React.ReactNode }) {
+  return (
+    <div className="set-row">
+      <span className="ui-row-text">
+        {htmlFor ? <label htmlFor={htmlFor}>{label}</label> : <span>{label}</span>}
+        {sub && <span>{sub}</span>}
+      </span>
+      {children}
+    </div>
+  );
+}
+
+export function SettingsView({ data, updates, version, onSaved, onSyncNow, loading }: {
+  data: Dataset | null;
+  updates: Updates;
+  version: string;
+  /** `sync`: also push and pull, after sync settings changed. */
+  onSaved: (sync: boolean) => void;
+  onSyncNow: () => void;
+  loading: boolean;
+}) {
+  const { s, update, saveNow, saved } = useSettings(() => onSaved(false), data?.generated_at ?? 0);
+  const [error, setError] = useState<string | null>(null);
+  if (!s) return <Screen title="Settings" notices={false}>{null}</Screen>;
+
+  return (
+    <Screen title="Settings" sub={saved === "saving" ? "Saving…" : saved === "saved" ? "Saved" : undefined} notices={false}>
+      {error && <div className="banner bad">{error}</div>}
+      <div className="settings">
+        <div className="settings-col">
+          <Sources data={data} s={s} update={update} />
+          <ThisDevice s={s} update={update} onError={setError} onSaved={() => onSaved(false)} />
+          <HistoryCard data={data} onError={setError} onSaved={() => onSaved(false)} />
+          <Profiles data={data} s={s} update={update} />
+          <DangerZone data={data} onError={setError} onSaved={() => onSaved(false)} />
+        </div>
+        <div className="settings-col">
+          <Sync data={data} s={s} update={update} saveNow={saveNow} onSaved={onSaved} onSyncNow={onSyncNow} loading={loading} onError={setError} />
+          <UpdatesCard updates={updates} version={version} s={s} update={update} />
+        </div>
+      </div>
+    </Screen>
+  );
+}
+
+type Upd = (p: Partial<S>) => void;
+
+// ---- Updates (ADR 0017) ----
+
+function UpdatesCard({ updates, version, s, update }: { updates: Updates; version: string; s: S; update: Upd }) {
+  const { state, check, install } = updates;
+  const sub =
+    state.kind === "checking" ? "Checking…"
+    : state.kind === "current" ? `Up to date · checked ${fmtAgo(state.checkedAt / 1000)}`
+    : state.kind === "available" ? `Version ${state.info.version} is available`
+    : state.kind === "installing" ? (state.step === "download" ? `Downloading ${state.info.version}…` : `Installing ${state.info.version}…`)
+    : state.kind === "error" ? state.message
+    : "Updates are signed; the app only installs ones signed by MyCode Stats.";
+  const canInstall = state.kind === "available" && !state.info.manual;
+  return (
+    <Card title="Updates">
+      <div className="ui-rows">
+        <Row label={version ? `MyCode Stats ${version}` : "MyCode Stats"} sub={sub}>
+          {canInstall ? (
+            <Button variant="primary" onClick={install}>Update &amp; Restart</Button>
+          ) : (
+            <Button onClick={check} disabled={state.kind === "checking" || state.kind === "installing"}>Check for Updates</Button>
+          )}
+        </Row>
+        {state.kind === "available" && state.info.manual && (
+          <Row label="Get it from GitHub" sub="Install the .deb or .rpm over this one">
+            <CopyAddress address={RELEASES_PAGE} label="Releases page" />
+          </Row>
+        )}
+        <Row label="Check automatically" sub="At start and once a day. Asks GitHub for the newest version; sends nothing else.">
+          <Switch label="Check automatically" checked={s.check_updates ?? true} onChange={(on) => update({ check_updates: on })} />
+        </Row>
+      </div>
+    </Card>
+  );
+}
+
+// ---- Sources ----
+
+function Sources({ data, s, update }: { data: Dataset | null; s: S; update: Upd }) {
+  const [adding, setAdding] = useState(false);
+  const [path, setPath] = useState("");
+  const [tool, setTool] = useState<Tool>("claude-code");
+  const extra = new Set([...s.claude_dirs, ...s.codex_dirs].map((d) => d.path));
+
+  const remove = (p: string) =>
+    update({ claude_dirs: s.claude_dirs.filter((d) => d.path !== p), codex_dirs: s.codex_dirs.filter((d) => d.path !== p) });
+  const add = () => {
+    const key = tool === "claude-code" ? "claude_dirs" : "codex_dirs";
+    if (path.trim()) update({ [key]: [...s[key], { path: path.trim(), label: "" }] } as Partial<S>);
+    setAdding(false);
+    setPath("");
+  };
+
+  return (
+    <div>
+      <Card title="Sources">
+        <div className="ui-rows">
+          {data?.sources.map((src) => (
+            <ListRow
+              key={src.tool + src.path}
+              leading={<ToolTile tool={src.tool} />}
+              title={<span title={src.path}>{tildePath(src.path)}</span>}
+              sub={`${toolName(src.tool)} · ${src.account} · ${src.files} files`}
+              trailing={extra.has(src.path) ? <Button variant="plain" onClick={() => remove(src.path)}>Remove</Button> : undefined}
+            />
+          ))}
+          {!data?.sources.length && <p className="ui-empty">No Claude Code or Codex folders found yet.</p>}
+          <Row label="Find folders automatically" sub="~/.claude*, ~/.codex*, CLAUDE_CONFIG_DIR and CODEX_HOME">
+            <Switch label="Find folders automatically" checked={s.auto_detect} onChange={(v) => update({ auto_detect: v })} />
+          </Row>
+        </div>
+        <div className="card-foot">
+          <Button variant="plain" onClick={() => setAdding(true)} aria-haspopup="dialog">Add Folder…</Button>
+        </div>
+      </Card>
+      <p className="ui-hint">Found automatically. Add a folder if you keep Claude Code or Codex somewhere else. Each folder counts as one account.</p>
+
+      <Dialog
+        open={adding}
+        onClose={() => setAdding(false)}
+        title="Add a folder"
+        body="Pick the config folder of a Claude Code or Codex install the app didn't find."
+        actions={
+          <>
+            <Button onClick={() => setAdding(false)}>Cancel</Button>
+            <Button variant="primary" onClick={add} disabled={!path.trim()}>Add Folder</Button>
+          </>
+        }
+      >
+        <label>
+          Folder
+          <span className="field-row">
+            <input className="ui-field" value={path} onChange={(e) => setPath(e.target.value)} placeholder="~/.claude-client" />
+            <Button onClick={async () => { const p = await api.pickFolder(); if (p) setPath(p); }}>Choose…</Button>
+          </span>
+        </label>
+        <div className="field-col">
+          <span>Tool</span>
+          <Segmented label="Tool" options={[{ id: "claude-code", label: "Claude Code" }, { id: "codex", label: "Codex" }]} value={tool} onChange={setTool} />
+        </div>
+      </Dialog>
+    </div>
+  );
+}
+
+// ---- This device ----
+
+function ThisDevice({ s, update, onError, onSaved }: { s: S; update: Upd; onError: (e: string) => void; onSaved: () => void }) {
+  const [autostart, setAutostart] = useState(false);
+  const [hooks, setHooks] = useState<LimitHook[]>([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.autostart().then(setAutostart).catch(() => {});
+    api.claudeLimitHooks().then(setHooks).catch(() => {});
+  }, []);
+  const minutes = REFRESH.includes(s.refresh_minutes) ? REFRESH : [...REFRESH, s.refresh_minutes].sort((a, b) => a - b);
+  const unreadable = hooks.filter((h) => h.state === "unreadable");
+
+  return (
+    <Card title="This device">
+      <div className="ui-rows">
+        <Row label="Name" htmlFor="dev-name">
+          <input id="dev-name" className="ui-field" value={s.machine_name} onChange={(e) => update({ machine_name: e.target.value })} />
+        </Row>
+        <Row label="Refresh" htmlFor="dev-refresh">
+          <Select id="dev-refresh" value={s.refresh_minutes} onChange={(e) => update({ refresh_minutes: Number(e.target.value) })}>
+            {minutes.map((m) => <option key={m} value={m}>{m === 1 ? "Every minute" : `Every ${m} minutes`}</option>)}
+          </Select>
+        </Row>
+        <Row label="Open at login" sub="Starts in the menu bar, without a window">
+          <Switch
+            label="Open at login"
+            checked={autostart}
+            onChange={(on) => api.setAutostart(on).then(() => setAutostart(on)).catch((err) => onError(String(err)))}
+          />
+        </Row>
+        {hooks.length > 0 && (
+          <Row label="Show Claude plan limits" sub="Adds a small step to Claude Code's status line to read your 5-hour and weekly use">
+            <Switch
+              label="Show Claude plan limits"
+              checked={hooks.some((h) => h.state === "on")}
+              disabled={busy}
+              onChange={(on) => {
+                setBusy(true);
+                api.setClaudeLimitHooks(on)
+                  .then((h) => { setHooks(h); onSaved(); })
+                  .catch((err) => onError(String(err)))
+                  .finally(() => setBusy(false));
+              }}
+            />
+          </Row>
+        )}
+      </div>
+      {unreadable.length > 0 && (
+        <p className="error">Can't read settings.json in {unreadable.map((h) => h.path).join(", ")}. Fix it first.</p>
+      )}
+    </Card>
+  );
+}
+
+// ---- Saved history (ADR 0020) ----
+
+function HistoryCard({ data, onError, onSaved }: { data: Dataset | null; onError: (e: string) => void; onSaved: () => void }) {
+  const [confirm, setConfirm] = useState(false);
+  const since = data?.history_since ? new Date(data.history_since * 1000).toLocaleDateString() : null;
+  const kept = data?.history_kept ?? 0;
+  return (
+    <Card title="History">
+      <div className="ui-rows">
+        <Row
+          label={since ? `Goes back to ${since}` : "No usage yet"}
+          sub={kept > 0
+            ? "Includes usage whose logs Claude Code or Codex have since deleted."
+            : "Keeps your usage on this device after Claude Code or Codex delete old logs."}
+        >
+          <Button onClick={() => setConfirm(true)} aria-haspopup="dialog" disabled={!since}>Clear…</Button>
+        </Row>
+      </div>
+      <Dialog
+        alert
+        open={confirm}
+        onClose={() => setConfirm(false)}
+        title="Clear saved history?"
+        body="Removes usage whose logs are gone from this device. Usage still in your logs comes back right away, and synced copies stay."
+        actions={
+          <>
+            <Button onClick={() => setConfirm(false)}>Cancel</Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                setConfirm(false);
+                api.clearHistory().then(onSaved).catch((err) => onError(String(err)));
+              }}
+            >
+              Clear
+            </Button>
+          </>
+        }
+      />
+    </Card>
+  );
+}
+
+// ---- Profiles ----
+
+function Profiles({ data, s, update }: { data: Dataset | null; s: S; update: Upd }) {
+  const ps = s.profiles;
+  const editor = useProfileEditor(ps, (profiles) => update({ profiles }));
+  const pages = usePages(orderedProfiles(ps), 3);
+
+  return (
+    <div>
+      <Card title="Profiles" actions={<Pager name="profiles" pages={pages} />}>
+        <div className="ui-rows">
+          {pages.items.map((p) => <ListRow key={p} title={p} trailing={<ProfileRule ps={ps} p={p} />} onClick={() => editor.open(p)} label={`Edit ${p}`} />)}
+        </div>
+        <div className="card-foot">
+          <Button variant="plain" onClick={() => editor.open(null)} aria-haspopup="dialog">Add Profile…</Button>
+        </div>
+      </Card>
+      <p className="ui-hint">
+        Splits usage into profiles such as Work and Personal. Checked in this order: config folder rules, project folder
+        rules, the account logged in at the time, then the default. The app notes account switches while it runs.
+        {data?.tracking_since ? ` Tracking since ${new Date(data.tracking_since * 1000).toLocaleDateString()}.` : ""}
+      </p>
+      {editor.dialog}
+    </div>
+  );
+}
+
+// ---- Danger zone ----
+
+function DangerZone({ data, onSaved, onError }: { data: Dataset | null; onSaved: () => void; onError: (e: string) => void }) {
+  const [confirm, setConfirm] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  if (!data?.sync.signed_in_as && !note) return null;
+  return (
+    <>
+      <Card title="Danger zone" className="danger-zone">
+        <Row label="Remove this device's data from sync" sub={note ?? "Deletes what this device uploaded and turns off sync here. Your local usage stays."}>
+          <Button variant="destructive" onClick={() => setConfirm(true)} aria-haspopup="dialog" disabled={!data?.sync.signed_in_as}>Remove…</Button>
+        </Row>
+      </Card>
+      <Dialog
+        alert
+        open={confirm}
+        onClose={() => setConfirm(false)}
+        title="Remove this device's data from sync?"
+        body={`Deletes the usage that ${data?.machine ?? "this device"} uploaded, and turns off sync on this device so it isn't uploaded again. Other devices stop seeing it. Your local usage stays; turning sync back on uploads it again.`}
+        actions={
+          <>
+            <Button onClick={() => setConfirm(false)}>Cancel</Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                setConfirm(false);
+                api.deleteMachineData()
+                  .then(() => { setNote("This device's synced data was removed, and sync is off here."); onSaved(); })
+                  .catch((e) => onError(String(e)));
+              }}
+            >
+              Remove
+            </Button>
+          </>
+        }
+      />
+    </>
+  );
+}
+
+// ---- Sync, devices, account ----
+
+function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError }: {
+  data: Dataset | null;
+  s: S;
+  update: Upd;
+  saveNow: (s: S) => Promise<void>;
+  onSaved: (sync: boolean) => void;
+  onSyncNow: () => void;
+  loading: boolean;
+  onError: (e: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const signedIn = data?.sync.signed_in_as;
+  const machines = data?.machines ?? [];
+  const usage = useMemo(() => new Map(breakdown(data?.records ?? [], (r) => r.machine).map((b) => [b.key, b])), [data?.records]);
+  const devices = useMemo(() => [...machines].sort((a, b) => Number(b.local) - Number(a.local) || b.last_sync - a.last_sync), [machines]);
+  const pages = usePages(devices, 3);
+  const on = s.sync_enabled && !!signedIn;
+  /** A project is already connected here, so signing in is all that's left. */
+  const known = !!(s.supabase.url && s.supabase.key);
+
+  const run = async (fn: () => Promise<string | void>) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      const r = await fn();
+      if (r) setNote(r);
+    } catch (e) {
+      onError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const statusSub = data?.sync.error
+    ? data.sync.error
+    : on
+      ? `${data?.sync.last_push ? `Last synced ${fmtAgo(data.sync.last_push)}` : "Not synced yet"} · ${machines.length} device${machines.length === 1 ? "" : "s"}`
+      : "Only this device's usage is shown";
+
+  return (
+    <>
+      <div className="ui-card sync-status">
+        <span className={`sync-icon${on ? " on" : ""}`} aria-hidden="true">
+          <svg viewBox="0 0 20 20" className="icon"><path d="M4.2 8.5a6 6 0 0 1 10.6-2.2M15.8 11.5a6 6 0 0 1-10.6 2.2" /><path d="M15.2 3.4v3.2H12M4.8 16.6v-3.2H8" /></svg>
+        </span>
+        <span className="ui-row-text">
+          <span>{on ? "Sync is on" : "Sync is off"}</span>
+          <span>{statusSub}</span>
+        </span>
+        {on ? (
+          <Button variant="primary" onClick={onSyncNow} disabled={loading}>{loading ? "Syncing…" : "Sync Now"}</Button>
+        ) : signedIn ? (
+          <Button variant="primary" onClick={() => { update({ sync_enabled: true }); onSaved(true); }}>Turn On</Button>
+        ) : null}
+      </div>
+
+      {devices.length > 0 && (
+        <Card title="Devices" actions={<Pager name="devices" pages={pages} />}>
+          <div className="ui-rows">
+            {pages.items.map((m) => {
+              const u = usage.get(m.name);
+              const stale = !m.local && m.last_sync > 0 && Date.now() / 1000 - m.last_sync > 2 * 86400;
+              const laptop = /book|laptop/i.test(m.name);
+              const Icon = laptop ? LaptopIcon : DesktopIcon;
+              return (
+                <ListRow
+                  key={m.name}
+                  leading={<span className={`device-icon ${laptop ? "laptop" : "desktop"}`}><Icon /></span>}
+                  title={<>{m.name}{m.local && <span className="badge accent">This device</span>}</>}
+                  sub={
+                    <span className="device-status">
+                      <i className={stale ? "warn" : "ok"} aria-hidden="true" />
+                      {m.local ? (on ? "Up to date" : "Here") : m.last_sync ? `Synced ${fmtAgo(m.last_sync)}` : "Not synced yet"}
+                    </span>
+                  }
+                  trailing={u ? <span className="muted">{u.sessions} sessions · {u.projects} project{u.projects === 1 ? "" : "s"}</span> : undefined}
+                />
+              );
+            })}
+          </div>
+        </Card>
+      )}
+
+      <Dialog
+        open={connecting}
+        onClose={() => setConnecting(false)}
+        title={known ? "Sign in to sync" : "Set up sync"}
+      >
+        {connecting && (
+          <SupabaseConnect
+            saved={known ? s.supabase : undefined}
+            onClose={() => setConnecting(false)}
+            onConnected={async () => {
+              // Take the saved project as the settings now, so a pending save can't undo it.
+              await saveNow(await api.getSettings());
+              onSaved(true);
+            }}
+          />
+        )}
+      </Dialog>
+
+      <Card title="Account">
+        <div className="ui-rows">
+          {signedIn ? (
+            <ListRow
+              leading={<span className="avatar" aria-hidden="true">{signedIn[0]?.toUpperCase()}</span>}
+              title={signedIn}
+              sub={`Signed in on ${machines.filter((m) => m.local || m.last_sync).length} device${machines.length === 1 ? "" : "s"}`}
+              trailing={<Button disabled={busy} onClick={() => run(async () => { await api.signOut(); onSaved(false); return "Signed out"; })}>Sign Out</Button>}
+            />
+          ) : (
+            <ListRow
+              title={known ? "Sign in to sync" : "Set up sync with Supabase"}
+              sub={known ? projectHost(s.supabase.url) : "Creates the project, tables and account for you"}
+              trailing={<Button variant="primary" onClick={() => setConnecting(true)} aria-haspopup="dialog">{known ? "Sign In…" : "Set Up…"}</Button>}
+            />
+          )}
+          {signedIn && (
+            <Row label="Sync this device">
+              <Switch label="Sync this device" checked={s.sync_enabled} onChange={(v) => { update({ sync_enabled: v }); }} />
+            </Row>
+          )}
+        </div>
+        {note && <p className="ui-hint">{note}</p>}
+        <div className="privacy">
+          <div className="privacy-row">
+            <span className="privacy-icon out" aria-hidden="true">
+              <svg viewBox="0 0 20 20" className="icon"><path d="M6 15.5h8.2a3.3 3.3 0 0 0 .4-6.6 4.8 4.8 0 0 0-9.2 1.2A2.7 2.7 0 0 0 6 15.5Z" /></svg>
+            </span>
+            <div>
+              <h3>What goes to Supabase</h3>
+              <ul>
+                <li>Tokens and models</li><li>Project folder names</li><li>Session times and tool-call counts</li>
+                <li>Account email and profile</li><li>Plan limits</li><li>Profiles and home folder names</li>
+              </ul>
+            </div>
+          </div>
+          <div className="privacy-row">
+            <span className="privacy-icon stays" aria-hidden="true">
+              <svg viewBox="0 0 20 20" className="icon"><path d="M10 2.8 4.2 5v4.6c0 3.6 2.4 6.4 5.8 7.6 3.4-1.2 5.8-4 5.8-7.6V5L10 2.8Z" /><path d="m7.4 10 1.8 1.8 3.5-3.6" /></svg>
+            </span>
+            <div>
+              <h3>What stays on this device</h3>
+              <ul><li>Prompts and replies</li><li>File contents and tool inputs</li><li>Full folder paths</li></ul>
+            </div>
+          </div>
+        </div>
+      </Card>
+    </>
+  );
+}

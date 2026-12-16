@@ -1,0 +1,554 @@
+import type { LimitKind, LimitWindow, Metric, Session, Tool, UsageRecord } from "./types";
+
+export type Range = "7d" | "30d" | "90d" | "1y" | "all";
+
+export interface Filters {
+  range: Range;
+  tool: Tool | "all";
+  account: string;
+  machine: string;
+  project: string;
+  profile: string;
+}
+
+export const ALL = "__all__";
+
+const DAY = 86400;
+
+export function tokensOf(r: UsageRecord): number {
+  const t = r.tokens;
+  return t.input + t.output + t.cache_read + t.cache_write_5m + t.cache_write_1h;
+}
+
+export function value(r: UsageRecord, m: Metric): number {
+  return m === "cost" ? r.cost : tokensOf(r);
+}
+
+/** Local midnight, in unix seconds. */
+export function dayStart(ts: number): number {
+  const d = new Date(ts * 1000);
+  d.setHours(0, 0, 0, 0);
+  return Math.floor(d.getTime() / 1000);
+}
+
+export function dayKey(ts: number): string {
+  const d = new Date(ts * 1000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+export function rangeStart(range: Range, records: UsageRecord[]): number {
+  const today = dayStart(Date.now() / 1000);
+  switch (range) {
+    case "7d":
+      return today - 6 * DAY;
+    case "30d":
+      return today - 29 * DAY;
+    case "90d":
+      return today - 89 * DAY;
+    case "1y":
+      return today - 364 * DAY;
+    case "all": {
+      let min = today;
+      for (const r of records) if (r.hour < min) min = r.hour;
+      return dayStart(min);
+    }
+  }
+}
+
+export function applyFilters(records: UsageRecord[], f: Filters): UsageRecord[] {
+  const start = rangeStart(f.range, records);
+  return records.filter(
+    (r) =>
+      r.hour >= start &&
+      (f.tool === "all" || r.tool === f.tool) &&
+      (f.account === ALL || r.account === f.account) &&
+      (f.machine === ALL || r.machine === f.machine) &&
+      (f.project === ALL || r.project === f.project) &&
+      (f.profile === ALL || r.profile === f.profile),
+  );
+}
+
+export const sessionKey = (s: { machine: string; tool: string; account: string; session_id: string }) =>
+  `${s.machine}|${s.tool}|${s.account}|${s.session_id}`;
+
+export function totals(records: UsageRecord[]) {
+  let cost = 0, tokens = 0, input = 0, cacheRead = 0, cacheWrite = 0, output = 0, requests = 0;
+  const sessions = new Set<string>();
+  const days = new Set<string>();
+  for (const r of records) {
+    cost += r.cost;
+    tokens += tokensOf(r);
+    input += r.tokens.input;
+    output += r.tokens.output;
+    cacheRead += r.tokens.cache_read;
+    cacheWrite += r.tokens.cache_write_5m + r.tokens.cache_write_1h;
+    requests += r.requests;
+    sessions.add(sessionKey(r));
+    days.add(dayKey(r.hour));
+  }
+  const allIn = input + cacheRead + cacheWrite;
+  return {
+    cost,
+    tokens,
+    input,
+    output,
+    cacheRead,
+    cacheWrite,
+    requests,
+    sessions: sessions.size,
+    activeDays: days.size,
+    cacheHit: allIn ? cacheRead / allIn : 0,
+  };
+}
+
+export interface DayPoint {
+  day: number;
+  label: string;
+  claude: number;
+  codex: number;
+}
+
+export function daily(records: UsageRecord[], start: number, metric: Metric): DayPoint[] {
+  const end = dayStart(Date.now() / 1000);
+  const map = new Map<string, DayPoint>();
+  const out: DayPoint[] = [];
+  // Step by calendar day so DST changes don't skip or repeat days.
+  const d = new Date(start * 1000);
+  while (d.getTime() / 1000 <= end + 3600) {
+    const ts = Math.floor(d.getTime() / 1000);
+    const p = { day: ts, label: dayKey(ts), claude: 0, codex: 0 };
+    map.set(p.label, p);
+    out.push(p);
+    d.setDate(d.getDate() + 1);
+  }
+  for (const r of records) {
+    const p = map.get(dayKey(r.hour));
+    if (!p) continue;
+    if (r.tool === "claude-code") p.claude += value(r, metric);
+    else p.codex += value(r, metric);
+  }
+  return out;
+}
+
+/** [weekday Mon=0..Sun=6][hour 0..23] in local time. */
+export function weekHourGrid(records: UsageRecord[], metric: Metric): number[][] {
+  const g = Array.from({ length: 7 }, () => new Array(24).fill(0));
+  for (const r of records) {
+    const d = new Date(r.hour * 1000);
+    g[(d.getDay() + 6) % 7][d.getHours()] += value(r, metric);
+  }
+  return g;
+}
+
+export function byDay(records: UsageRecord[], metric: Metric): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const r of records) {
+    const k = dayKey(r.hour);
+    m.set(k, (m.get(k) ?? 0) + value(r, metric));
+  }
+  return m;
+}
+
+export interface Group {
+  key: string;
+  cost: number;
+  tokens: number;
+  tool?: Tool;
+}
+
+export function groupBy(records: UsageRecord[], key: (r: UsageRecord) => string): Group[] {
+  const m = new Map<string, Group>();
+  for (const r of records) {
+    const k = key(r);
+    let g = m.get(k);
+    if (!g) m.set(k, (g = { key: k, cost: 0, tokens: 0, tool: r.tool }));
+    g.cost += r.cost;
+    g.tokens += tokensOf(r);
+    if (g.tool !== r.tool) g.tool = undefined;
+  }
+  return [...m.values()];
+}
+
+export interface SessionRow {
+  key: string;
+  profile: string;
+  session?: Session;
+  tool: Tool;
+  account: string;
+  machine: string;
+  project: string;
+  model: string;
+  cost: number;
+  tokens: number;
+  start: number;
+  end: number;
+  subagentShare: number;
+}
+
+export function topSessions(records: UsageRecord[], sessions: Session[], metric: Metric, n = 12): SessionRow[] {
+  const sMap = new Map(sessions.map((s) => [sessionKey(s), s]));
+  const m = new Map<string, SessionRow & { models: Map<string, number>; sub: number }>();
+  for (const r of records) {
+    const k = sessionKey(r);
+    let row = m.get(k);
+    if (!row) {
+      const s = sMap.get(k);
+      row = {
+        key: k,
+        profile: r.profile,
+        session: s,
+        tool: r.tool,
+        account: r.account,
+        machine: r.machine,
+        project: s?.project || r.project,
+        model: "",
+        cost: 0,
+        tokens: 0,
+        start: s?.start ?? r.hour,
+        end: s?.end ?? r.hour,
+        subagentShare: 0,
+        models: new Map(),
+        sub: 0,
+      };
+      m.set(k, row);
+    }
+    const v = value(r, metric);
+    row.cost += r.cost;
+    row.tokens += tokensOf(r);
+    row.models.set(r.model, (row.models.get(r.model) ?? 0) + v);
+    if (r.subagent) row.sub += v;
+    if (!row.session) {
+      row.start = Math.min(row.start, r.hour);
+      row.end = Math.max(row.end, r.hour + 3600);
+    }
+  }
+  const rows = [...m.values()].map((r) => {
+    const total = metric === "cost" ? r.cost : r.tokens;
+    let best = "";
+    let bestV = -1;
+    r.models.forEach((v, k) => {
+      if (v > bestV) [best, bestV] = [k, v];
+    });
+    return { ...r, model: best, subagentShare: total ? r.sub / total : 0 };
+  });
+  rows.sort((a, b) => (metric === "cost" ? b.cost - a.cost : b.tokens - a.tokens));
+  return rows.slice(0, n);
+}
+
+export function toolCalls(records: UsageRecord[], sessions: Session[]): Group[] {
+  const keys = new Set(records.map(sessionKey));
+  const m = new Map<string, number>();
+  for (const s of sessions) {
+    if (!keys.has(sessionKey(s))) continue;
+    for (const [name, n] of Object.entries(s.tool_calls)) m.set(name, (m.get(name) ?? 0) + n);
+  }
+  return [...m.entries()]
+    .map(([key, n]) => ({ key, cost: 0, tokens: n }))
+    .sort((a, b) => b.tokens - a.tokens);
+}
+
+export function subagentShare(records: UsageRecord[], metric: Metric): number {
+  let sub = 0, all = 0;
+  for (const r of records) {
+    const v = value(r, metric);
+    all += v;
+    if (r.subagent) sub += v;
+  }
+  return all ? sub / all : 0;
+}
+
+// ---- breakdowns (projects, devices) ----
+
+export interface BreakdownRow {
+  key: string;
+  tokens: number;
+  claude: number;
+  codex: number;
+  sessions: number;
+  activeDays: number;
+  /** Unix seconds of the latest hour with usage. */
+  last: number;
+  /** Model with the most tokens. */
+  model: string;
+  machines: number;
+  projects: number;
+}
+
+export function breakdown(records: UsageRecord[], key: (r: UsageRecord) => string): BreakdownRow[] {
+  const m = new Map<string, BreakdownRow & { s: Set<string>; d: Set<string>; mc: Set<string>; pr: Set<string>; models: Map<string, number> }>();
+  for (const r of records) {
+    const k = key(r);
+    let row = m.get(k);
+    if (!row) {
+      row = { key: k, tokens: 0, claude: 0, codex: 0, sessions: 0, activeDays: 0, last: 0, model: "", machines: 0, projects: 0,
+        s: new Set(), d: new Set(), mc: new Set(), pr: new Set(), models: new Map() };
+      m.set(k, row);
+    }
+    const t = tokensOf(r);
+    row.tokens += t;
+    if (r.tool === "claude-code") row.claude += t;
+    else row.codex += t;
+    row.s.add(sessionKey(r));
+    row.d.add(dayKey(r.hour));
+    row.mc.add(r.machine);
+    row.pr.add(r.project);
+    row.last = Math.max(row.last, r.hour);
+    row.models.set(r.model, (row.models.get(r.model) ?? 0) + t);
+  }
+  return [...m.values()]
+    .map(({ s, d, mc, pr, models, ...row }) => {
+      let best = "", bestV = -1;
+      models.forEach((v, k) => { if (v > bestV) [best, bestV] = [k, v]; });
+      return { ...row, sessions: s.size, activeDays: d.size, machines: mc.size, projects: pr.size, model: best };
+    })
+    .sort((a, b) => b.tokens - a.tokens);
+}
+
+export interface AccountTotal {
+  tool: Tool;
+  account: string;
+  /** Profile with the most tokens for this account. */
+  profile: string;
+  tokens: number;
+}
+
+/** Tokens per tool and account, biggest first. */
+export function accountTotals(records: UsageRecord[]): AccountTotal[] {
+  const m = new Map<string, AccountTotal & { profiles: Map<string, number> }>();
+  for (const r of records) {
+    const k = `${r.tool}|${r.account}`;
+    let a = m.get(k);
+    if (!a) m.set(k, (a = { tool: r.tool, account: r.account, profile: "", tokens: 0, profiles: new Map() }));
+    const t = tokensOf(r);
+    a.tokens += t;
+    a.profiles.set(r.profile, (a.profiles.get(r.profile) ?? 0) + t);
+  }
+  return [...m.values()]
+    .map(({ profiles, ...a }) => {
+      let best = "", bestV = -1;
+      profiles.forEach((v, k) => { if (v > bestV) [best, bestV] = [k, v]; });
+      return { ...a, profile: best };
+    })
+    .sort((a, b) => b.tokens - a.tokens);
+}
+
+/** Calendar years that have usage, newest first; always includes this year. */
+export function usageYears(records: UsageRecord[]): number[] {
+  const ys = new Set<number>([new Date().getFullYear()]);
+  for (const r of records) ys.add(new Date(r.hour * 1000).getFullYear());
+  return [...ys].sort((a, b) => b - a);
+}
+
+/** Local Monday 00:00 of the week containing ts, in unix seconds. */
+export function weekStart(ts: number): number {
+  const d = new Date(ts * 1000);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return Math.floor(d.getTime() / 1000);
+}
+
+// ---- menu bar summary ----
+
+export interface TrayAccount {
+  tool: Tool;
+  profile: string;
+  /** "Personal · me@personal.dev", the label in the native menu (Linux). */
+  account: string;
+  email: string;
+  today: string;
+  week: string;
+  /** Current 5-hour limit use (0-100), if known. */
+  session: number | null;
+  /** Native menu lines, e.g. "5-hour 39% · week 12%". */
+  limits: string[];
+}
+
+export interface TraySummary {
+  today: string;
+  /** Unix seconds when the numbers were read. */
+  updated: number;
+  accounts: TrayAccount[];
+}
+
+/** Today's total over all synced devices, and per tool and account: today, this week and the current limits. */
+export function traySummary(records: UsageRecord[], limits: LimitWindow[], updated: number): TraySummary {
+  const now = Date.now() / 1000;
+  const today = dayStart(now), week = weekStart(now);
+  let total = 0;
+  const acc = new Map<string, { tool: Tool; account: string; today: number; week: number; profile: string }>();
+  for (const r of records) {
+    if (r.hour < week) continue; // the week starts on or before today
+    const t = tokensOf(r);
+    const k = `${r.tool}|${r.account}`;
+    let a = acc.get(k);
+    if (!a) acc.set(k, (a = { tool: r.tool, account: r.account, today: 0, week: 0, profile: r.profile }));
+    a.week += t;
+    if (r.hour >= today) {
+      a.today += t;
+      total += t;
+    }
+  }
+  const pct = (w?: LimitWindow) => (w ? `${Math.round(w.used_percent)}%` : "–");
+  const current = limits.filter((w) => w.resets_at > now);
+  return {
+    today: fmtTokens(total),
+    updated,
+    accounts: [...acc.values()]
+      .filter((a) => a.week > 0)
+      .sort((a, b) => b.week - a.week)
+      .slice(0, 6)
+      .map((a) => {
+        const mine = current.filter((w) => w.tool === a.tool && w.account === a.account);
+        const session = mine.find((w) => w.kind === "session");
+        return {
+          tool: a.tool,
+          profile: a.profile,
+          account: `${toolName(a.tool)} · ${a.profile ? `${a.profile} · ` : ""}${a.account}`,
+          email: a.account,
+          today: fmtTokens(a.today),
+          week: fmtTokens(a.week),
+          session: session ? Math.round(session.used_percent) : null,
+          limits: mine.length ? [`5-hour ${pct(session)} · week ${pct(mine.find((w) => w.kind === "week"))}`] : [],
+        };
+      }),
+  };
+}
+
+// ---- plan limits (5-hour session and weekly) ----
+
+export const LIMIT_SECONDS: Record<LimitKind, number> = { session: 5 * 3600, week: 7 * 86400 };
+
+export interface LimitRow {
+  w: LimitWindow;
+  start: number;
+  tokens: number;
+  cost: number;
+}
+
+export interface LimitGroup {
+  tool: Tool;
+  account: string;
+  /** Window still running now, if any reading exists for it. */
+  session: LimitRow | null;
+  week: LimitRow | null;
+  /** Finished windows, newest first. */
+  pastSessions: LimitRow[];
+  pastWeeks: LimitRow[];
+}
+
+/**
+ * Limits per tool and account. Usage inside each window comes from all machines' records for
+ * that tool and account: the limit is per account, not per machine or project.
+ */
+export function limitGroups(limits: LimitWindow[], records: UsageRecord[], f: Filters, past = 8): LimitGroup[] {
+  const now = Date.now() / 1000;
+  const shown = limits.filter(
+    (w) => (f.tool === "all" || w.tool === f.tool) && (f.account === ALL || w.account === f.account),
+  );
+  const groups = new Map<string, LimitGroup>();
+  for (const w of shown) {
+    const key = `${w.tool}|${w.account}`;
+    if (!groups.has(key)) groups.set(key, { tool: w.tool, account: w.account, session: null, week: null, pastSessions: [], pastWeeks: [] });
+  }
+  const row = (w: LimitWindow): LimitRow => {
+    const start = w.resets_at - LIMIT_SECONDS[w.kind];
+    let tokens = 0, cost = 0;
+    for (const r of records) {
+      if (r.tool !== w.tool || r.account !== w.account || r.hour < start - 3599 || r.hour >= w.resets_at) continue;
+      tokens += tokensOf(r);
+      cost += r.cost;
+    }
+    return { w, start, tokens, cost };
+  };
+  const sorted = [...shown].sort((a, b) => b.resets_at - a.resets_at);
+  for (const w of sorted) {
+    const g = groups.get(`${w.tool}|${w.account}`)!;
+    const current = w.resets_at > now;
+    if (w.kind === "session") {
+      if (current) g.session ??= row(w);
+      else if (g.pastSessions.length < past) g.pastSessions.push(row(w));
+    } else {
+      if (current) g.week ??= row(w);
+      else if (g.pastWeeks.length < past) g.pastWeeks.push(row(w));
+    }
+  }
+  return [...groups.values()].sort((a, b) => a.tool.localeCompare(b.tool) || a.account.localeCompare(b.account));
+}
+
+/** "in 2 h 10 min" style text for a future time. */
+export function fmtIn(ts: number): string {
+  const s = Math.max(0, ts - Date.now() / 1000);
+  if (s < 60) return "in under a minute";
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  if (d) return `in ${d} d ${h} h`;
+  if (h) return `in ${h} h ${m} min`;
+  return `in ${m} min`;
+}
+
+export function fmtWhen(ts: number, withDate = true): string {
+  return new Date(ts * 1000).toLocaleString(undefined, {
+    ...(withDate ? { weekday: "short", month: "short", day: "numeric" } : {}),
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export function fmtSpan(start: number, end: number, kind: LimitKind): string {
+  if (kind === "week") {
+    const o: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
+    return `${new Date(start * 1000).toLocaleDateString(undefined, o)} – ${new Date(end * 1000).toLocaleDateString(undefined, o)}`;
+  }
+  return `${fmtWhen(start)} – ${fmtWhen(end, false)}`;
+}
+
+// ---- formatting ----
+
+export function fmtCost(n: number): string {
+  if (n >= 1000) return `$${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`;
+  if (n >= 100) return `$${n.toFixed(0)}`;
+  return `$${n.toFixed(2)}`;
+}
+
+export function fmtTokens(n: number): string {
+  if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
+  return String(Math.round(n));
+}
+
+export function fmt(n: number, m: Metric): string {
+  return m === "cost" ? fmtCost(n) : fmtTokens(n);
+}
+
+export function fmtDuration(sec: number): string {
+  if (sec < 60) return "<1m";
+  const h = Math.floor(sec / 3600);
+  const m = Math.round((sec % 3600) / 60);
+  return h ? `${h}h ${m}m` : `${m}m`;
+}
+
+export function fmtDate(ts: number): string {
+  return new Date(ts * 1000).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export function fmtAgo(ts: number): string {
+  const s = Date.now() / 1000 - ts;
+  if (s < 90) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} d ago`;
+}
+
+export const toolName = (t: Tool) => (t === "claude-code" ? "Claude Code" : "Codex");
+
+/** Shortens a folder in the user's home to `~/…` for display: /Users/me/.claude → ~/.claude. */
+export function tildePath(p: string): string {
+  const m = p.match(/^(?:\/Users\/[^/]+|\/home\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)([\\/].*)?$/);
+  if (!m) return p;
+  return `~${(m[1] ?? "").replace(/\\/g, "/")}`;
+}
