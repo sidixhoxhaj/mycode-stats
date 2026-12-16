@@ -406,3 +406,35 @@ html[data-platform="windows"] .tray-meter i { background: var(--sys-accent); opa
 .tray-actions button { height: 30px; margin: 0 -8px; padding: 0 8px; border: none; border-radius: 6px; background: none; color: var(--text-primary); font: inherit; text-align: left; }
 .tray-actions button:hover { background: var(--sys-accent); color: #ffffff; }
 html[data-platform="windows"] .tray-actions button:hover { background: var(--hover); color: var(--text-primary); }
+
+/* ---- connect sync with a Supabase access token (ADR 0016) ---- */
+.sb-connect { display: flex; flex-direction: column; gap: 10px; }
+.sb-connect h2 { margin: 8px 12px 0; font-size: var(--text-small); font-weight: 600; color: var(--text-secondary); }
+.sb-connect .onb-lead { margin: 0 0 4px; }
+.sb-token { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.sb-token-head { display: flex; align-items: flex-start; gap: 12px; }
+.sb-token-head .ui-row-text > span + span { white-space: normal; }
+.sb-token-row { display: flex; gap: 8px; }
+.sb-token-row .ui-field { flex: 1; min-width: 0; }
+.sb-grants { list-style: none; margin: 0; padding: 4px 14px; }
+.sb-grants li { display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: var(--text-small); }
+.sb-grants .icon { width: 12px; height: 12px; color: var(--text-secondary); stroke-width: 2; }
+.sb-link { align-self: flex-start; border: none; background: none; padding: 0; margin: 4px 12px 0; color: var(--link); font: inherit; font-weight: 500; cursor: pointer; }
+.sb-link:hover { text-decoration: underline; }
+.sb-project { display: flex; align-items: center; gap: 12px; min-height: 52px; cursor: pointer; }
+.sb-project input { margin: 0; accent-color: var(--sys-accent); }
+.sb-project.off { cursor: default; opacity: 0.55; }
+.sb-project .badge { margin-left: auto; }
+.badge.ok { background: color-mix(in srgb, var(--tint-green) 16%, transparent); color: var(--tint-green); }
+.sb-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.sb-actions .sb-link { margin: 0; }
+.sb-setup { margin: 0; padding: 0; }
+.onb-scan li.active::before { box-shadow: inset 0 0 0 2px var(--track); border: 2px solid transparent; border-top-color: var(--sys-accent); box-sizing: border-box; animation: spin 0.9s linear infinite; }
+.onb-scan li.active { color: var(--text-primary); }
+.onb-scan li.failed { color: var(--bad); }
+.onb-scan li.failed::before { box-shadow: inset 0 0 0 1.5px var(--bad); }
+@media (prefers-reduced-motion: reduce) { .onb-scan li.active::before { animation: none; } }
+.sb-done { align-items: center; text-align: center; padding: 12px 0; }
+.sb-done-mark { width: 44px; height: 44px; border-radius: 50%; background: #28a745; color: #fff; display: grid; place-items: center; }
+.sb-done-mark .icon { width: 22px; height: 22px; stroke-width: 2.4; }
+.sb-address { color: var(--text-secondary); }

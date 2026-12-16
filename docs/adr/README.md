@@ -21,3 +21,4 @@ Claude Code). Never edit an accepted ADR's decision; write a new one that supers
 | [0013](0013-shared-ui-kit-platform-themes.md) | One shared UI kit, skinned per platform with design tokens | Accepted |
 | [0014](0014-sync-limits-and-shared-settings.md) | Sync plan limits, profiles and added folders between devices | Accepted |
 | [0015](0015-tray-popover.md) | A popover window for the menu bar and tray | Accepted |
+| [0016](0016-supabase-setup-with-access-token.md) | Set up the Supabase project with a personal access token | Accepted |

@@ -24,6 +24,11 @@ app edits the status line in the Claude folder's `settings.json` (with your perm
 it off) so Claude Code saves its status line input to `mycode-stats-limits.json` in that folder. That file
 stays on the machine, and the app reads only `rate_limits` from it (ADR 0012).
 
+If you set up sync with a Supabase access token (ADR 0016), the app also calls the Supabase
+Management API (`api.supabase.com`) during that setup: it lists your organizations and projects,
+checks each running project for the `mycode_` tables with a read-only query, may create a project, runs the schema SQL, reads the project's keys, turns off sign-ups on a
+project it created, and creates your sync account. Nothing about your usage is sent in those calls.
+
 The only other network request is a download of the public LiteLLM price list
 (`raw.githubusercontent.com`). There is no telemetry.
 
@@ -31,7 +36,13 @@ The only other network request is a download of the public LiteLLM price list
 
 - **Row-level security** on every `mycode_*` table: a signed-in user can only read and write rows where
   `user_id = auth.uid()`. `anon` has no access. The publishable key in the app grants nothing by itself.
-- **Accounts:** create the user yourself in the Supabase dashboard and turn off public sign-ups.
+- **Accounts:** the access-token setup creates your sync account and turns off public sign-ups on a
+  project it created. With manual setup, create the user yourself and turn off sign-ups.
+- **Access token (setup only):** the personal access token can do anything in your Supabase account.
+  It is passed to each setup call and never written to disk, the keychain or logs; the UI clears it
+  when setup ends. The project's secret key is fetched once to create the account, kept in memory
+  only, and dropped. The new project's database password is random and not kept. Delete the token in
+  Supabase after setup.
 - **Login session** (access + refresh token) is stored in the OS keychain (macOS Keychain, Windows
   Credential Manager, Linux Secret Service). If that's unavailable, a file only your user can read
   (0600). Signing out removes it and the sync cache.
@@ -49,7 +60,8 @@ The only other network request is a download of the public LiteLLM price list
 | Threat | Mitigation |
 |---|---|
 | Someone gets the publishable key | RLS: no rows without a valid user session. |
-| Someone signs up to your project | Turn off sign-ups; rows are per user anyway. |
+| Someone signs up to your project | Turn off sign-ups (done for projects the app creates); rows are per user anyway. |
+| The access token leaks during setup | Held in memory for the length of setup only, never stored; delete it in Supabase afterwards. |
 | Shared Supabase project (e.g. your site's) | Tables prefixed `mycode_`; the site's policies are separate. Use a separate user if the site gives "authenticated" users rights. |
 | Another local user reads your data | Owner-only file permissions; keychain for the session. |
 | Malicious or corrupt log lines | Parser skips bad lines; no code paths run log content. |

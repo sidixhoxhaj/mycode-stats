@@ -132,3 +132,11 @@ export interface ProfileSettings {
   default_profile: string;
   rules: Rule[];
 }
+
+/** What a Supabase access token can see, for setting up sync (ADR 0016). */
+export interface SupabaseOverview {
+  orgs: { slug: string; name: string }[];
+  projects: { ref: string; name: string; org: string; region: string; active: boolean; has_tables: boolean }[];
+  /** [code, name] */
+  regions: [string, string][];
+}

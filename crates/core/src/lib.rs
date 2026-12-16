@@ -3,6 +3,7 @@ pub mod model;
 pub mod parse;
 pub mod pricing;
 pub mod profiles;
+pub mod provision;
 pub mod shared;
 pub mod sources;
 pub mod supabase;

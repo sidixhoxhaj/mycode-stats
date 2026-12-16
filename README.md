@@ -94,15 +94,26 @@ paths never leave the machine.** Rows are protected by row-level security, so on
 them. The login is stored in the system keychain (macOS Keychain, Windows Credential Manager, Linux Secret
 Service).
 
-Setup (once):
+Setup (once), the easy way:
+
+1. In the app's setup (or **Settings → Account → Set Up…**) turn on sync. Create a token at
+   [supabase.com/dashboard/account/tokens](https://supabase.com/dashboard/account/tokens) (the app
+   shows the address with a Copy button) and paste it.
+2. Pick a project, or let the app create a free one, then choose the email and password you'll sign in
+   with. The app adds the tables and security rules, turns off public sign-ups on a project it
+   created, and creates your account. The token isn't saved: delete it in Supabase afterwards.
+3. On your other computers, do the same and pick the same project (or enter its URL and key and sign in).
+
+Or by hand:
 
 1. Create a Supabase project, or use an existing one (all tables are prefixed `mycode_`).
-2. Open **SQL Editor** and run [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql).
-3. Go to **Authentication → Users → Add user** and create a user with an email and password (or use an existing user).
-4. Go to **Authentication → Sign In / Providers** and turn off **Allow new users to sign up**, so nobody else can create an account.
+2. Open **SQL Editor** and run the files in [`supabase/migrations/`](supabase/migrations/) in order.
+   They are safe to run again.
+3. Go to **Authentication → Users → Add user** and create a user with an email and password.
+4. Go to **Authentication → Sign In / Providers** and turn off **Allow new users to sign up**.
 5. Copy the **Project URL** and the **publishable key** from **Project Settings → API Keys**.
 
-On every machine, open **Settings → Sync with Supabase**, paste the URL and key, and sign in. Each refresh
+With manual setup, open **Settings → Account** on every machine, paste the URL and key, and sign in. Each refresh
 pushes only changed rows and pulls the other machines' rows. **Delete this machine's synced data** removes
 everything that machine uploaded.
 

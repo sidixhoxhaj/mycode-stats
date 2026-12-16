@@ -3,8 +3,9 @@ import { api } from "../api";
 import type { Dataset, LimitHook, RuleKind, Settings as S, Tool } from "../types";
 import { tildePath, toolName } from "../stats";
 import { Button, Select, Switch, ToolTile, platform } from "../ui";
+import { SupabaseConnect } from "../components/SupabaseConnect";
 import {
-  BoltIcon, ChartIcon, CheckIcon, CloudIcon, CostIcon, FolderIcon, GaugeIcon, GlobeIcon, KeyIcon, PeopleIcon, PowerIcon,
+  ChartIcon, CheckIcon, CloudIcon, CostIcon, FolderIcon, GaugeIcon, GlobeIcon, KeyIcon, PeopleIcon, PowerIcon,
   ShieldIcon, SyncIcon,
 } from "../components/Icons";
 
@@ -71,8 +72,8 @@ export function Onboarding({ data, loading, onLoad, onDone }: {
 }) {
   const [step, setStep] = useState<Step>("welcome");
   const [s, setS] = useState<S | null>(null);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  /** Sync got set up in this step (the connect flow saves the project and signs in). */
+  const [connected, setConnected] = useState(false);
   const [adding, setAdding] = useState(false);
   const [rule, setRule] = useState<{ name: string; kind: RuleKind; pattern: string }>({ name: "", kind: "account", pattern: "" });
   const [hooks, setHooks] = useState<LimitHook[]>([]);
@@ -135,9 +136,9 @@ export function Onboarding({ data, loading, onLoad, onDone }: {
     setBusy(true);
     setError(null);
     try {
-      if (step === "sync" && s.sync_enabled) {
+      if (step === "sync") {
+        if (s.sync_enabled && !connected) throw new Error("Connect Supabase first, or turn sync off for now.");
         await api.saveSettings(s);
-        if (email && password) await api.signIn(email, password);
       }
       if (step === "device") {
         const next = withRule(s);
@@ -209,23 +210,9 @@ export function Onboarding({ data, loading, onLoad, onDone }: {
               </Item>
             </div>
             {s.sync_enabled && (
-              <>
-                <h2>Database</h2>
-                <div className="ui-card onb-card">
-                  <Item icon={<Badge tint="green"><BoltIcon /></Badge>} title="Supabase" sub="A free project is enough">
-                    <span className="onb-check" aria-label="Selected"><CheckIcon /></span>
-                  </Item>
-                </div>
-                <p className="ui-hint">More databases may come later.</p>
-                <h2>Supabase project and account</h2>
-                <div className="ui-card onb-card onb-form">
-                  <label>Project URL<input className="ui-field" type="url" placeholder="https://your-project.supabase.co" value={s.supabase.url} onChange={(e) => setS({ ...s, supabase: { ...s.supabase, url: e.target.value } })} /></label>
-                  <label>Publishable key<input className="ui-field" placeholder="sb_publishable_…" value={s.supabase.key} onChange={(e) => setS({ ...s, supabase: { ...s.supabase, key: e.target.value } })} /></label>
-                  <label>Email<input className="ui-field" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-                  <label>Password<input className="ui-field" type="password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-                </div>
-                <p className="ui-hint">Setting up another computer? Use the same URL and key, and sign in with the same email.</p>
-              </>
+              <SupabaseConnect
+                onConnected={async () => { setS(await api.getSettings()); setConnected(true); }}
+              />
             )}
             <p className="onb-note"><ShieldIcon />Only counts are synced. Prompts, code and file paths stay on this device.</p>
           </>

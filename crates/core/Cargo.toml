@@ -21,4 +21,5 @@ walkdir = "2"
 dirs = "5"
 gethostname = "0.5"
 base64 = "0.22"
+getrandom = "0.2" # already in the build through rustls; random database password (ADR 0016)
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }

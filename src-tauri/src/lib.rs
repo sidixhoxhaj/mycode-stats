@@ -2,6 +2,7 @@ use mycode_core::limits::{self, HookState};
 use mycode_core::model::{Dataset, LimitWindow, MachineInfo, SyncStatus, Tool};
 use mycode_core::pricing::Pricing;
 use mycode_core::profiles::{self, LoginEvent, ProfileSettings};
+use mycode_core::provision;
 use mycode_core::shared::{self, Step};
 use mycode_core::supabase::{self, AuthSession, SharedSetting, SupabaseConfig, SyncCache};
 use mycode_core::{apply_pricing, machine_name, os_name, sources, DirSetting, Resolver, Scanner};
@@ -329,6 +330,81 @@ async fn sign_in(app: AppHandle, email: String, password: String) -> Result<Stri
             .map_err(|e| e.to_string())??;
     store_auth(&app, &a);
     Ok(a.email)
+}
+
+// ---- setting up a Supabase project with the user's access token (ADR 0016) ----
+// The token comes in with each call and is never stored.
+
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    if VIEW_ONLY {
+        return Err("Set up sync on a computer first.".into());
+    }
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[derive(Serialize)]
+struct SupabaseOverview {
+    orgs: Vec<provision::Org>,
+    projects: Vec<provision::Project>,
+    regions: Vec<(String, String)>,
+}
+
+#[tauri::command]
+async fn supabase_overview(token: String) -> Result<SupabaseOverview, String> {
+    let o = blocking(move || provision::overview(&token)).await?;
+    Ok(SupabaseOverview {
+        orgs: o.orgs,
+        projects: o.projects,
+        regions: provision::REGIONS
+            .iter()
+            .map(|(c, n)| (c.to_string(), n.to_string()))
+            .collect(),
+    })
+}
+
+#[tauri::command]
+async fn supabase_create_project(
+    token: String,
+    org: String,
+    name: String,
+    region: String,
+) -> Result<String, String> {
+    blocking(move || provision::create_project(&token, &org, &name, &region)).await
+}
+
+#[tauri::command]
+async fn supabase_wait_ready(token: String, reference: String) -> Result<(), String> {
+    blocking(move || provision::wait_ready(&token, &reference)).await
+}
+
+#[tauri::command]
+async fn supabase_add_tables(token: String, reference: String) -> Result<(), String> {
+    blocking(move || provision::add_tables(&token, &reference)).await
+}
+
+/// Keys, sign-ups and the sync account; then saves the project and turns sync on.
+#[tauri::command]
+async fn supabase_finish(
+    app: AppHandle,
+    token: String,
+    reference: String,
+    created_here: bool,
+    email: String,
+    password: String,
+) -> Result<String, String> {
+    let (cfg, session) =
+        blocking(move || provision::finish(&token, &reference, created_here, &email, &password))
+            .await?;
+    let mut s = read_settings(&app);
+    s.supabase = cfg;
+    s.sync_enabled = true;
+    write_settings(&app, &s)?;
+    store_auth(&app, &session);
+    Ok(session.email)
 }
 
 #[tauri::command]
@@ -1029,6 +1105,11 @@ pub fn run() {
             load_data,
             sign_in,
             sign_out,
+            supabase_overview,
+            supabase_create_project,
+            supabase_wait_ready,
+            supabase_add_tables,
+            supabase_finish,
             delete_machine_data,
             claude_limit_hooks,
             set_claude_limit_hooks,

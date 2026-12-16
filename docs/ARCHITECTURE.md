@@ -46,12 +46,14 @@ from Supabase ([ADR 0011](adr/0011-iphone-viewer-with-tauri.md)).
 | `profiles.rs` | Profile rules and the login timeline (`LoginEvent`). See [ADR 0008](adr/0008-profiles-and-login-tracking.md). |
 | `pricing.rs` | Prices per token from the LiteLLM list (cached 24 h), built-in fallback, family fallback for unknown models. |
 | `supabase.rs` | Password sign-in, token refresh, upsert of changed rows, incremental pull by `updated_at`, delete of one machine's data. |
+| `provision.rs` | Sets up a Supabase project with the user's access token through the Management API (`api.supabase.com`): list or create a project, run the schema, read keys, turn off sign-ups, create the sync account. The token is never stored. See [ADR 0016](adr/0016-supabase-setup-with-access-token.md). |
 | `bin/cli.rs` | Terminal summary or `--json` dataset. Used for demos and debugging. |
 
 ### `src-tauri`: app shell
 
 - **Commands:** `app_info` (is this the phone app?), `load_data(sync)`, `get_settings`, `save_settings`,
-  `sign_in`, `sign_out`, `delete_machine_data`. Heavy work runs in `spawn_blocking`.
+  `sign_in`, `sign_out`, `delete_machine_data`, and the `supabase_*` setup commands (overview,
+  create project, wait until ready, add tables, finish). Heavy work runs in `spawn_blocking`.
 - **State:** one `Scanner` (file cache), the price list (refreshed every 6 h), the login log.
 - **Login tracker:** a thread checks every 30 s which email each config folder is logged in to and
   appends changes to `logins.json` (app data dir).

@@ -5,6 +5,7 @@ import { breakdown, fmtAgo, tildePath, toolName } from "../stats";
 import { Screen } from "../components/Screen";
 import { DesktopIcon, LaptopIcon } from "../components/Icons";
 import { Button, Card, Dialog, ListRow, Pager, Segmented, Select, Switch, ToolTile, usePages } from "../ui";
+import { SupabaseConnect } from "../components/SupabaseConnect";
 
 const KINDS: { id: RuleKind; label: string; placeholder: string; text: string }[] = [
   { id: "config_folder", label: "Config folder", placeholder: "~/.claude-work", text: "Config folder is" },
@@ -346,6 +347,7 @@ function Sync({ data, s, update, saveNow, mobile, onSaved, onSyncNow, loading, o
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [connecting, setConnecting] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const signedIn = data?.sync.signed_in_as;
   const machines = data?.machines ?? [];
@@ -417,6 +419,23 @@ function Sync({ data, s, update, saveNow, mobile, onSaved, onSyncNow, loading, o
         </Card>
       )}
 
+      <Dialog
+        open={connecting}
+        onClose={() => setConnecting(false)}
+        title="Set up sync"
+        actions={<Button onClick={() => setConnecting(false)}>Close</Button>}
+      >
+        {connecting && (
+          <SupabaseConnect
+            onConnected={async () => {
+              // Take the saved project as the settings now, so a pending save can't undo it.
+              await saveNow(await api.getSettings());
+              onSaved(true);
+            }}
+          />
+        )}
+      </Dialog>
+
       <Card title="Account">
         <div className="ui-rows">
           {signedIn ? (
@@ -427,6 +446,14 @@ function Sync({ data, s, update, saveNow, mobile, onSaved, onSyncNow, loading, o
               trailing={<Button disabled={busy} onClick={() => run(async () => { await api.signOut(); onSaved(false); return "Signed out"; })}>Sign Out</Button>}
             />
           ) : (
+            <>
+            {!mobile && (
+              <ListRow
+                title="Set up sync with Supabase"
+                sub="Connect your Supabase account, and the app makes the project, tables and your sync account."
+                trailing={<Button variant="primary" onClick={() => setConnecting(true)}>Set Up…</Button>}
+              />
+            )}
             <form
               className="signin"
               onSubmit={(e) => {
@@ -444,6 +471,7 @@ function Sync({ data, s, update, saveNow, mobile, onSaved, onSyncNow, loading, o
               <input className="ui-field" type="password" placeholder="Password" aria-label="Password" value={password} onChange={(e) => setPassword(e.target.value)} required />
               <Button type="submit" variant="primary" disabled={busy}>Sign In</Button>
             </form>
+            </>
           )}
           <Row label="Supabase URL" htmlFor="sb-url">
             <input id="sb-url" className="ui-field" placeholder="https://xxxx.supabase.co" value={s.supabase.url} onChange={(e) => update({ supabase: { ...s.supabase, url: e.target.value } })} />

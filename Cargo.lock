@@ -2164,6 +2164,7 @@ dependencies = [
  "chrono",
  "dirs 5.0.1",
  "gethostname",
+ "getrandom 0.2.17",
  "serde",
  "serde_json",
  "ureq",

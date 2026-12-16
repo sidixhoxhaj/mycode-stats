@@ -1,4 +1,4 @@
-import type { Dataset, LimitHook, Settings } from "./types";
+import type { Dataset, LimitHook, Settings, SupabaseOverview } from "./types";
 import type { TraySummary } from "./stats";
 
 const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -56,6 +56,24 @@ export const api = {
   async signIn(email: string, password: string): Promise<string> {
     if (!inTauri) throw new Error("Only available in the app.");
     return call<string>("sign_in", { email, password });
+  },
+  // ---- setting up a Supabase project with an access token (never stored) ----
+  async supabaseOverview(token: string): Promise<SupabaseOverview> {
+    if (!inTauri) throw new Error("Only available in the app.");
+    return call<SupabaseOverview>("supabase_overview", { token });
+  },
+  async supabaseCreateProject(token: string, org: string, name: string, region: string): Promise<string> {
+    return call<string>("supabase_create_project", { token, org, name, region });
+  },
+  async supabaseWaitReady(token: string, reference: string): Promise<void> {
+    await call("supabase_wait_ready", { token, reference });
+  },
+  async supabaseAddTables(token: string, reference: string): Promise<void> {
+    await call("supabase_add_tables", { token, reference });
+  },
+  /** Keys, sign-ups and the sync account; saves the project, turns sync on and signs in. */
+  async supabaseFinish(token: string, reference: string, createdHere: boolean, email: string, password: string): Promise<string> {
+    return call<string>("supabase_finish", { token, reference, createdHere, email, password });
   },
   async signOut(): Promise<void> {
     if (inTauri) await call("sign_out");
