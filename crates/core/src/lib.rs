@@ -17,6 +17,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
 
+/// The current time as UTC unix seconds.
+pub fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
 pub use sources::{DirSetting, Source};
 
 /// Keeps parsed files between refreshes so only changed files are re-read.

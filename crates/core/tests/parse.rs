@@ -144,7 +144,7 @@ fn shared_folder_split_by_login_and_path() {
     )
     .unwrap();
     let r = root.to_string_lossy().to_string();
-    let t = |s: &str| chrono::DateTime::parse_from_rfc3339(s).unwrap().timestamp();
+    let t = |s: &str| s.parse::<jiff::Timestamp>().unwrap().as_second();
     let logins = vec![
         LoginEvent {
             ts: t("2026-01-01T00:00:00Z"),

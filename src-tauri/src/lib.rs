@@ -116,7 +116,7 @@ fn track_logins(app: &AppHandle, state: &AppState) -> Vec<LoginEvent> {
         );
     }
     let log = inner.logins.as_mut().unwrap();
-    let now = chrono::Utc::now().timestamp();
+    let now = mycode_core::now();
     let mut changed = false;
     for src in srcs.iter().filter(|s| !s.manual_label) {
         changed |= profiles::track_login(
@@ -204,7 +204,7 @@ fn write_settings(app: &AppHandle, settings: &Settings) -> Result<(), String> {
 fn save_settings(app: AppHandle, mut settings: Settings) -> Result<(), String> {
     // Note when the settings shared with other devices change, so sync knows which copy is newer.
     let old = read_settings(&app);
-    let now = chrono::Utc::now().timestamp();
+    let now = mycode_core::now();
     settings.shared_changed = old.shared_changed;
     if settings.profiles != old.profiles {
         settings.shared_changed.profiles = now;
@@ -227,7 +227,7 @@ fn sync_shared_settings(
     let remote = supabase::pull_settings(&settings.supabase, auth)?;
     let find = |k: &str| remote.iter().find(|r| r.key == k);
     let home = shared::home();
-    let now = chrono::Utc::now().timestamp();
+    let now = mycode_core::now();
     let mut push = Vec::new();
     let mut changed = false;
 
@@ -472,7 +472,7 @@ fn update_limit_history(app: &AppHandle, new: Vec<LimitWindow>) -> Vec<LimitWind
         .unwrap_or_default();
     let before = all.clone();
     limits::merge(&mut all, new);
-    let keep_from = chrono::Utc::now().timestamp() - 400 * 86400;
+    let keep_from = mycode_core::now() - 400 * 86400;
     all.retain(|w| w.resets_at >= keep_from);
     if all != before {
         let _ = write_private(&path, &serde_json::to_string(&all).unwrap_or_default());
@@ -656,7 +656,7 @@ fn collect(app: &AppHandle, state: &AppState, do_sync: bool) -> Dataset {
             match supabase::sync(&settings.supabase, a, &mut cache, upload) {
                 Ok(n) => {
                     status.pushed_rows = n;
-                    status.last_push = chrono::Utc::now().timestamp();
+                    status.last_push = mycode_core::now();
                 }
                 Err(e) => status.error = Some(e),
             }
@@ -695,7 +695,7 @@ fn collect(app: &AppHandle, state: &AppState, do_sync: bool) -> Dataset {
 
     let (est, unk) = apply_pricing(&mut records, &pricing);
     Dataset {
-        generated_at: chrono::Utc::now().timestamp(),
+        generated_at: mycode_core::now(),
         machine,
         machines,
         sync: status,

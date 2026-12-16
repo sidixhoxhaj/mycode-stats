@@ -1,7 +1,6 @@
 //! Parsers for Claude Code and Codex JSONL session logs.
 
 use crate::model::{LimitKind, Tokens, Tool};
-use chrono::{DateTime, Utc};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs::File;
@@ -71,9 +70,8 @@ impl FileParse {
 
 fn parse_ts(v: &Value) -> Option<i64> {
     let s = v.as_str()?;
-    DateTime::parse_from_rfc3339(s)
-        .ok()
-        .map(|d| d.with_timezone(&Utc).timestamp())
+    // RFC 3339 with an offset (`Z` or `+02:00`); a time without one is skipped.
+    s.parse::<jiff::Timestamp>().ok().map(|t| t.as_second())
 }
 
 fn u(v: &Value) -> u64 {
@@ -334,4 +332,34 @@ pub fn parse_codex(path: &Path) -> FileParse {
         out.touch(&session, ts, &cwd);
     }
     out
+}
+
+#[cfg(test)]
+mod timestamp_tests {
+    use super::parse_ts;
+    use serde_json::json;
+
+    #[test]
+    fn reads_rfc3339_timestamps_as_utc_seconds() {
+        let ok = [
+            ("2025-06-01T12:34:56Z", 1748781296),
+            ("2025-06-01T12:34:56.789Z", 1748781296),
+            ("2025-06-01T12:34:56.123456789Z", 1748781296),
+            ("2025-06-01T14:34:56+02:00", 1748781296),
+            ("2025-12-31T23:59:59-05:00", 1767243599),
+        ];
+        for (s, want) in ok {
+            assert_eq!(parse_ts(&json!(s)), Some(want), "{s}");
+        }
+        for bad in [
+            "",
+            "not a date",
+            "2025-06-01",
+            "2025-06-01T12:34:56",
+            "2025-13-01T00:00:00Z",
+        ] {
+            assert_eq!(parse_ts(&json!(bad)), None, "{bad}");
+        }
+        assert_eq!(parse_ts(&json!(1748781296)), None);
+    }
 }

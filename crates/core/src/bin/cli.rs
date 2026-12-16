@@ -65,7 +65,7 @@ fn main() {
 
     if json {
         let ds = Dataset {
-            generated_at: chrono::Utc::now().timestamp(),
+            generated_at: mycode_core::now(),
             machine: machine.clone(),
             machines: vec![MachineInfo {
                 name: machine,

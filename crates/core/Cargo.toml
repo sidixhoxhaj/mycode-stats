@@ -16,7 +16,7 @@ path = "src/bin/cli.rs"
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] } # keeps key order when editing Claude Code settings.json
-chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
+jiff = { version = "1", default-features = false, features = ["std"] } # log timestamps; chrono is unmaintained (RUSTSEC-2026-0543)
 walkdir = "2"
 dirs = "7"
 gethostname = "0.5"

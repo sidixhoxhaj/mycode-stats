@@ -79,7 +79,7 @@ fn err(e: ureq::Error) -> String {
 }
 
 fn now() -> i64 {
-    chrono::Utc::now().timestamp()
+    crate::now()
 }
 
 fn parse_auth(v: Value) -> Result<AuthSession, String> {
