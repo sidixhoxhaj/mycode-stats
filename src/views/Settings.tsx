@@ -15,22 +15,27 @@ const KINDS: { id: RuleKind; label: string; placeholder: string; text: string }[
 const REFRESH = [1, 5, 10, 15, 30, 60];
 
 /** Settings that save themselves shortly after each change, like System Settings. */
-function useSettings(onSaved: () => void) {
+function useSettings(onSaved: () => void, version: number) {
   const [s, setS] = useState<S | null>(null);
   const [saved, setSaved] = useState<"idle" | "saving" | "saved">("idle");
   const timer = useRef<number | undefined>(undefined);
+  const pending = useRef(false);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  // Read again after every load: sync may have brought profiles or folders from another device.
+  // Not while a change waits to be saved, or the old copy would win.
   useEffect(() => {
-    api.getSettings().then(setS);
-    return () => window.clearTimeout(timer.current);
-  }, []);
+    if (!pending.current) api.getSettings().then((x) => { if (!pending.current) setS(x); });
+  }, [version]);
   const update = (p: Partial<S>) => {
     if (!s) return;
     const next = { ...s, ...p };
     setS(next);
     setSaved("saving");
+    pending.current = true;
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(async () => {
       await api.saveSettings(next);
+      pending.current = false;
       setSaved("saved");
       onSaved();
     }, 700);
@@ -38,8 +43,9 @@ function useSettings(onSaved: () => void) {
   /** Saves at once, cancelling a pending save (which would overwrite this one). */
   const saveNow = async (next: S) => {
     window.clearTimeout(timer.current);
+    pending.current = true;
     setS(next);
-    await api.saveSettings(next);
+    await api.saveSettings(next).finally(() => { pending.current = false; });
     setSaved("saved");
   };
   return { s, update, saveNow, saved };
@@ -66,7 +72,7 @@ export function SettingsView({ data, mobile, onSaved, onSyncNow, loading }: {
   onSyncNow: () => void;
   loading: boolean;
 }) {
-  const { s, update, saveNow, saved } = useSettings(() => onSaved(false));
+  const { s, update, saveNow, saved } = useSettings(() => onSaved(false), data?.generated_at ?? 0);
   const [error, setError] = useState<string | null>(null);
   if (!s) return <Screen title="Settings" notices={false}>{null}</Screen>;
 

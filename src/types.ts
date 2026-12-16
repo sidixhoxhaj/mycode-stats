@@ -74,7 +74,7 @@ export interface Dataset {
   unpriced_models: string[];
   profiles: string[];
   tracking_since: number;
-  /** Plan limit windows seen on this machine (not synced). Missing in old caches. */
+  /** Plan limit windows from this machine and, with sync on, the others. Missing in old caches. */
   limits?: LimitWindow[];
 }
 
@@ -113,6 +113,8 @@ export interface Settings {
   supabase: { url: string; key: string };
   refresh_minutes: number;
   profiles: ProfileSettings;
+  /** When the profiles and folders shared through sync last changed here. Kept by the app. */
+  shared_changed?: { profiles: number; folders: number };
 }
 
 export type Metric = "cost" | "tokens";

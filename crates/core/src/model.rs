@@ -124,7 +124,7 @@ pub struct Dataset {
     /// Unix seconds when login tracking began (0 if never).
     #[serde(default)]
     pub tracking_since: i64,
-    /// Plan limit windows (this machine only; not synced).
+    /// Plan limit windows from this machine and, with sync on, the others.
     #[serde(default)]
     pub limits: Vec<LimitWindow>,
 }

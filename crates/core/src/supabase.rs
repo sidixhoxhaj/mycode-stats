@@ -3,7 +3,7 @@
 //! Prompts, replies and code never leave the machine. Row-level security limits
 //! every row to the signed-in user.
 
-use crate::model::{MachineInfo, Record, Session, Tokens, Tool};
+use crate::model::{LimitKind, LimitWindow, MachineInfo, Record, Session, Tokens, Tool};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::hash_map::DefaultHasher;
@@ -45,6 +45,12 @@ pub struct SyncCache {
     pub sessions: HashMap<String, Session>,
     pub machines: HashMap<String, MachineInfo>,
     pub pushed: HashMap<String, u64>,
+    /// Plan limit windows from other machines. Missing in caches from before limits synced.
+    #[serde(default)]
+    pub limits: HashMap<String, LimitWindow>,
+    /// Like `last_updated`, for the limits table.
+    #[serde(default)]
+    pub limits_updated: String,
 }
 
 fn agent() -> ureq::Agent {
@@ -187,6 +193,39 @@ fn session_row(s: &Session) -> Value {
     })
 }
 
+fn kind_str(k: LimitKind) -> &'static str {
+    match k {
+        LimitKind::Session => "session",
+        LimitKind::Week => "week",
+    }
+}
+
+fn kind_from(s: &str) -> Option<LimitKind> {
+    match s {
+        "session" => Some(LimitKind::Session),
+        "week" => Some(LimitKind::Week),
+        _ => None,
+    }
+}
+
+fn limit_key(machine: &str, w: &LimitWindow) -> String {
+    format!(
+        "{}|{}|{}|{}|{}",
+        machine,
+        tool_str(w.tool),
+        w.account,
+        kind_str(w.kind),
+        w.resets_at
+    )
+}
+
+fn limit_row(machine: &str, w: &LimitWindow) -> Value {
+    json!({
+        "machine": machine, "tool": tool_str(w.tool), "account": w.account, "kind": kind_str(w.kind),
+        "resets_at": w.resets_at, "used_percent": w.used_percent.clamp(0.0, 100.0), "seen_at": w.seen_at,
+    })
+}
+
 fn hash_of(v: &Value) -> u64 {
     let mut h = DefaultHasher::new();
     v.to_string().hash(&mut h);
@@ -269,6 +308,7 @@ pub struct Upload<'a> {
     pub os: &'a str,
     pub records: &'a [Record],
     pub sessions: &'a [Session],
+    pub limits: &'a [LimitWindow],
 }
 
 /// Pushes this machine's changed rows (if `upload` is given), then pulls the
@@ -323,6 +363,20 @@ pub fn sync(
             "mycode_sessions",
             "user_id,machine,tool,account,session_id",
             &changed_sessions,
+        )?;
+        let mut changed_limits = Vec::new();
+        for w in up.limits {
+            let row = limit_row(up.machine, w);
+            let (k, h) = (format!("l:{}", limit_key(up.machine, w)), hash_of(&row));
+            if cache.pushed.get(&k) != Some(&h) {
+                changed_limits.push(row);
+                new_hashes.push((k, h));
+            }
+        }
+        api.upsert(
+            "mycode_limits",
+            "user_id,machine,tool,account,kind,resets_at",
+            &changed_limits,
         )?;
         api.upsert(
             "mycode_machines",
@@ -394,6 +448,38 @@ pub fn sync(
         cache.sessions.insert(session_key(&s), s);
     }
     cache.last_updated = latest;
+
+    let mut parts = Vec::new();
+    if let Some(m) = &machine {
+        parts.push(format!("machine=neq.{}", enc(m)));
+    }
+    if !cache.limits_updated.is_empty() {
+        parts.push(format!("updated_at=gt.{}", enc(&cache.limits_updated)));
+    }
+    if parts.is_empty() {
+        parts.push("machine=not.is.null".to_string());
+    }
+    let mut latest = cache.limits_updated.clone();
+    for row in api.select_all("mycode_limits", &parts.join("&"))? {
+        let (Some(tool), Some(kind)) = (tool_from(&st(&row["tool"])), kind_from(&st(&row["kind"])))
+        else {
+            continue;
+        };
+        let w = LimitWindow {
+            tool,
+            account: st(&row["account"]),
+            kind,
+            resets_at: i(&row["resets_at"]),
+            used_percent: row["used_percent"]
+                .as_f64()
+                .unwrap_or(0.0)
+                .clamp(0.0, 100.0),
+            seen_at: i(&row["seen_at"]),
+        };
+        latest = latest.max(st(&row["updated_at"]));
+        cache.limits.insert(limit_key(&st(&row["machine"]), &w), w);
+    }
+    cache.limits_updated = latest;
     for row in api.select_all("mycode_machines", "machine=not.is.null")? {
         let name = st(&row["machine"]);
         cache.machines.insert(
@@ -415,7 +501,12 @@ pub fn delete_machine(
     auth: &AuthSession,
     machine: &str,
 ) -> Result<(), String> {
-    for table in ["mycode_usage_hourly", "mycode_sessions", "mycode_machines"] {
+    for table in [
+        "mycode_usage_hourly",
+        "mycode_sessions",
+        "mycode_limits",
+        "mycode_machines",
+    ] {
         agent()
             .delete(&format!(
                 "{}/rest/v1/{table}?machine=eq.{}",
@@ -428,4 +519,50 @@ pub fn delete_machine(
             .map_err(err)?;
     }
     Ok(())
+}
+
+/// One shared setting as stored in `mycode_settings`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SharedSetting {
+    pub key: String,
+    pub value: Value,
+    /// Unix seconds when a device last edited it.
+    pub changed_at: i64,
+}
+
+/// Reads the shared settings (profiles, folders) of the signed-in user.
+pub fn pull_settings(
+    cfg: &SupabaseConfig,
+    auth: &AuthSession,
+) -> Result<Vec<SharedSetting>, String> {
+    let api = Api {
+        cfg,
+        token: &auth.access_token,
+    };
+    Ok(api
+        .select_all("mycode_settings", "key=not.is.null")?
+        .into_iter()
+        .map(|row| SharedSetting {
+            key: st(&row["key"]),
+            value: row["value"].clone(),
+            changed_at: i(&row["changed_at"]),
+        })
+        .collect())
+}
+
+/// Saves shared settings, replacing what is stored for their keys.
+pub fn push_settings(
+    cfg: &SupabaseConfig,
+    auth: &AuthSession,
+    settings: &[SharedSetting],
+) -> Result<(), String> {
+    let api = Api {
+        cfg,
+        token: &auth.access_token,
+    };
+    let rows: Vec<Value> = settings
+        .iter()
+        .map(|s| json!({ "key": s.key, "value": s.value, "changed_at": s.changed_at }))
+        .collect();
+    api.upsert("mycode_settings", "user_id,key", &rows)
 }

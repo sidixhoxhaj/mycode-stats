@@ -11,12 +11,15 @@ Only when sync is turned on, and only to the Supabase project set in Settings:
 |---|---|
 | Token counts per hour, request count | Prompts, replies, thinking |
 | Model name | Tool inputs and outputs, commands run |
-| Project folder **name** (e.g. `boosq`) | Full paths (`project_path` stays local) |
+| Project folder **name** (e.g. `boosq`) | Full paths (`project_path` stays local; a folder rule typed as a path outside home is sent as typed) |
 | Session id, start and end time | File contents, diffs |
 | Tool-call counts by tool name | Your Claude/Codex tokens or `auth.json` |
-| Account email, profile name, machine name, OS | Settings, keys, the login session |
+| Account email, profile name, machine name, OS | Keys, the login session, other settings |
+| Plan limits: percentage used and reset time | The status line input the limits come from |
+| Profiles: names, default, rules (folder rules inside your home folder as `~/…`) | The home folder part of any path |
+| Added folders inside your home folder, as a path from `~`, with their label | Added folders outside your home folder |
 
-Plan limits (percentages and reset times) are never synced. If you turn on Claude plan-limit tracking, the
+Plan limits sync so every device shows them (ADR 0014). If you turn on Claude plan-limit tracking, the
 app edits the status line in the Claude folder's `settings.json` (with your permission, undone when you turn
 it off) so Claude Code saves its status line input to `mycode-stats-limits.json` in that folder. That file
 stays on the machine, and the app reads only `rate_limits` from it (ADR 0012).

@@ -2,7 +2,8 @@ use mycode_core::limits::{self, HookState};
 use mycode_core::model::{Dataset, LimitWindow, MachineInfo, SyncStatus, Tool};
 use mycode_core::pricing::Pricing;
 use mycode_core::profiles::{self, LoginEvent, ProfileSettings};
-use mycode_core::supabase::{self, AuthSession, SupabaseConfig, SyncCache};
+use mycode_core::shared::{self, Step};
+use mycode_core::supabase::{self, AuthSession, SharedSetting, SupabaseConfig, SyncCache};
 use mycode_core::{apply_pricing, machine_name, os_name, sources, DirSetting, Resolver, Scanner};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -24,6 +25,9 @@ pub struct Settings {
     pub supabase: SupabaseConfig,
     pub refresh_minutes: u32,
     pub profiles: ProfileSettings,
+    /// When the profiles and folders shared through sync last changed here. Kept by the app;
+    /// whatever the UI sends is ignored.
+    pub shared_changed: shared::Changed,
 }
 
 impl Default for Settings {
@@ -37,6 +41,7 @@ impl Default for Settings {
             supabase: SupabaseConfig::default(),
             refresh_minutes: 10,
             profiles: ProfileSettings::default(),
+            shared_changed: shared::Changed::default(),
         }
     }
 }
@@ -189,10 +194,127 @@ fn get_settings(app: AppHandle) -> Settings {
     s
 }
 
+fn write_settings(app: &AppHandle, settings: &Settings) -> Result<(), String> {
+    let json = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+    write_private(&config_dir(app).join("settings.json"), &json)
+}
+
 #[tauri::command]
-fn save_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
-    let json = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
-    write_private(&config_dir(&app).join("settings.json"), &json)
+fn save_settings(app: AppHandle, mut settings: Settings) -> Result<(), String> {
+    // Note when the settings shared with other devices change, so sync knows which copy is newer.
+    let old = read_settings(&app);
+    let now = chrono::Utc::now().timestamp();
+    settings.shared_changed = old.shared_changed;
+    if settings.profiles != old.profiles {
+        settings.shared_changed.profiles = now;
+    }
+    let folders =
+        |s: &Settings| shared::shared_folders(&s.claude_dirs, &s.codex_dirs, &shared::home());
+    if folders(&settings) != folders(&old) {
+        settings.shared_changed.folders = now;
+    }
+    write_settings(&app, &settings)
+}
+
+/// Brings the shared settings (profiles, folders) in line with the other devices: the newest
+/// change wins. The phone app only takes them. Saves the settings file when something changed.
+fn sync_shared_settings(
+    app: &AppHandle,
+    settings: &mut Settings,
+    auth: &AuthSession,
+) -> Result<(), String> {
+    let remote = supabase::pull_settings(&settings.supabase, auth)?;
+    let find = |k: &str| remote.iter().find(|r| r.key == k);
+    let home = shared::home();
+    let now = chrono::Utc::now().timestamp();
+    let mut push = Vec::new();
+    let mut changed = false;
+
+    // Profiles: take the stored ones if newer and valid; otherwise upload ours.
+    let r = find(shared::PROFILES);
+    let mut step = shared::step(
+        settings.shared_changed.profiles,
+        r.map(|r| r.changed_at),
+        now,
+    );
+    if let (Step::Adopt, Some(r)) = (&step, r) {
+        match shared::parse_profiles(&r.value) {
+            Some(p) => {
+                settings.profiles = p;
+                settings.shared_changed.profiles = r.changed_at;
+                changed = true;
+            }
+            None => step = Step::Push,
+        }
+    }
+    if step == Step::Push {
+        push.push(SharedSetting {
+            key: shared::PROFILES.into(),
+            value: serde_json::to_value(shared::shared_profiles(&settings.profiles, &home))
+                .map_err(|e| e.to_string())?,
+            changed_at: settings.shared_changed.profiles.clamp(1, now),
+        });
+    }
+
+    // Folders: the same, for folders inside the home folder.
+    let r = find(shared::FOLDERS);
+    let mut step = shared::step(
+        settings.shared_changed.folders,
+        r.map(|r| r.changed_at),
+        now,
+    );
+    if let (Step::Adopt, Some(r)) = (&step, r) {
+        match shared::parse_folders(&r.value) {
+            Some(f) => {
+                let (claude, codex) =
+                    shared::apply_folders(&settings.claude_dirs, &settings.codex_dirs, &f, &home);
+                settings.claude_dirs = claude;
+                settings.codex_dirs = codex;
+                settings.shared_changed.folders = r.changed_at;
+                changed = true;
+            }
+            None => step = Step::Push,
+        }
+    }
+    if step == Step::Push {
+        push.push(SharedSetting {
+            key: shared::FOLDERS.into(),
+            value: serde_json::to_value(shared::shared_folders(
+                &settings.claude_dirs,
+                &settings.codex_dirs,
+                &home,
+            ))
+            .map_err(|e| e.to_string())?,
+            changed_at: settings.shared_changed.folders.clamp(1, now),
+        });
+    }
+
+    if !push.is_empty() && !VIEW_ONLY {
+        supabase::push_settings(&settings.supabase, auth, &push)?;
+        for p in &push {
+            match p.key.as_str() {
+                shared::PROFILES => settings.shared_changed.profiles = p.changed_at,
+                _ => settings.shared_changed.folders = p.changed_at,
+            }
+        }
+        changed = true;
+    }
+    if changed {
+        write_settings(app, settings)?;
+    }
+    Ok(())
+}
+
+/// The stored login session, refreshed when it is about to expire.
+fn fresh_auth(app: &AppHandle, cfg: &SupabaseConfig) -> Result<AuthSession, String> {
+    let a = load_auth(app).ok_or("Not signed in")?;
+    match supabase::ensure_fresh(cfg, &a)? {
+        Some(n) => {
+            store_auth(app, &n);
+            Ok(n)
+        }
+        None => Ok(a),
+    }
 }
 
 #[tauri::command]
@@ -350,7 +472,31 @@ fn app_info() -> AppInfo {
 }
 
 fn collect(app: &AppHandle, state: &AppState, do_sync: bool) -> Dataset {
-    let settings = read_settings(app);
+    let mut settings = read_settings(app);
+    let mut status = SyncStatus {
+        enabled: (VIEW_ONLY || settings.sync_enabled) && settings.supabase.is_set(),
+        ..Default::default()
+    };
+    let auth = if status.enabled {
+        match fresh_auth(app, &settings.supabase) {
+            Ok(a) => {
+                status.signed_in_as = Some(a.email.clone());
+                Some(a)
+            }
+            Err(e) => {
+                status.error = Some(e);
+                None
+            }
+        }
+    } else {
+        None
+    };
+    // Shared settings first, so profiles and folders from other devices apply to this scan.
+    if let (true, Some(a)) = (do_sync, &auth) {
+        if let Err(e) = sync_shared_settings(app, &mut settings, a) {
+            status.error = Some(e);
+        }
+    }
     let machine = if VIEW_ONLY {
         String::new()
     } else {
@@ -414,10 +560,7 @@ fn collect(app: &AppHandle, state: &AppState, do_sync: bool) -> Dataset {
             local: true,
         });
     }
-    let mut status = SyncStatus {
-        enabled: (VIEW_ONLY || settings.sync_enabled) && settings.supabase.is_set(),
-        ..Default::default()
-    };
+    let mut limits = limits;
 
     if status.enabled {
         let cache_path = cache_dir(app).join("sync-cache.json");
@@ -425,41 +568,26 @@ fn collect(app: &AppHandle, state: &AppState, do_sync: bool) -> Dataset {
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
-        match load_auth(app) {
-            None => status.error = Some("Not signed in".into()),
-            Some(a) => match supabase::ensure_fresh(&settings.supabase, &a) {
-                Err(e) => status.error = Some(e),
+        if let (true, Some(a)) = (do_sync, &auth) {
+            let os = os_name();
+            let upload = (!VIEW_ONLY).then(|| supabase::Upload {
+                machine: &machine,
+                os: &os,
+                records: &records,
+                sessions: &sessions,
+                limits: &limits,
+            });
+            match supabase::sync(&settings.supabase, a, &mut cache, upload) {
                 Ok(n) => {
-                    let a = match n {
-                        Some(n) => {
-                            store_auth(app, &n);
-                            n
-                        }
-                        None => a,
-                    };
-                    status.signed_in_as = Some(a.email.clone());
-                    if do_sync {
-                        let os = os_name();
-                        let upload = (!VIEW_ONLY).then(|| supabase::Upload {
-                            machine: &machine,
-                            os: &os,
-                            records: &records,
-                            sessions: &sessions,
-                        });
-                        match supabase::sync(&settings.supabase, &a, &mut cache, upload) {
-                            Ok(n) => {
-                                status.pushed_rows = n;
-                                status.last_push = chrono::Utc::now().timestamp();
-                            }
-                            Err(e) => status.error = Some(e),
-                        }
-                        let _ = write_private(
-                            &cache_path,
-                            &serde_json::to_string(&cache).unwrap_or_default(),
-                        );
-                    }
+                    status.pushed_rows = n;
+                    status.last_push = chrono::Utc::now().timestamp();
                 }
-            },
+                Err(e) => status.error = Some(e),
+            }
+            let _ = write_private(
+                &cache_path,
+                &serde_json::to_string(&cache).unwrap_or_default(),
+            );
         }
         // Show other machines from the cache (also when offline).
         if cache.user_id.is_empty() || status.signed_in_as.is_some() || status.error.is_some() {
@@ -479,6 +607,13 @@ fn collect(app: &AppHandle, state: &AppState, do_sync: bool) -> Dataset {
                     .cloned(),
             );
             machines.extend(cache.machines.values().filter(|m| other(&m.name)).cloned());
+            // Limits are per account, so readings from every device merge into one window.
+            let theirs = cache
+                .limits
+                .iter()
+                .filter(|(k, _)| other(k.split('|').next().unwrap_or("")))
+                .map(|(_, w)| w.clone());
+            limits::merge(&mut limits, theirs);
         }
     }
 
