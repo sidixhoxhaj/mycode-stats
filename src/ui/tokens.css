@@ -85,7 +85,21 @@
   /* status */
   --bad: #c62828;
   --bad-bg: #fdecec;
+  --bad-fill: #c5281c;       /* destructive button; white text 5.6:1 */
+  --bad-zone-bg: #fff8f7;    /* danger zone card */
+  --bad-zone-edge: #e5a39d;
+  --bad-zone-title: #a1261e;
   --warn: #a15c00;
+  --sync-on: #32ade6;        /* the sync icon when sync is on */
+
+  /* tinted icon circles and badges: background, ink */
+  --tint-blue-bg: #e4f3fb;   --tint-blue: #0a6c96;
+  --tint-green-bg: #e0f3ea;  --tint-green: #0b6b4a;
+  --tint-purple-bg: #e9e8fb; --tint-purple: #4a41a8;
+  --accent-tint-bg: #e5effb; --accent-tint: #00468f;
+  --tint-orange-bg: #fcebe1; --tint-orange: #a3410c;
+  --tint-yellow-bg: #fbf0d0; --tint-yellow: #7a5600;
+  --avatar-bg: linear-gradient(170deg, #8e8e93, #636366);
 
   /* shape and depth */
   --radius-card: 18px;
@@ -132,7 +146,18 @@
     --seq-4: var(--blue-300); --seq-5: var(--blue-200); --seq-6: var(--blue-100);
     --bad: #ff8a80;
     --bad-bg: #3a1d1d;
+    --bad-fill: #d93a2e;
+    --bad-zone-bg: #2a1816;
+    --bad-zone-edge: #6b2c27;
+    --bad-zone-title: #ff8a80;
     --warn: #f0b35a;
+    --sync-on: #2a9fd6;
+    --tint-blue-bg: #13303d;   --tint-blue: #7cc8ec;
+    --tint-green-bg: #12302a;  --tint-green: #6fd3a8;
+    --tint-purple-bg: #29264d; --tint-purple: #b7b1f7;
+    --accent-tint-bg: #14315a; --accent-tint: #a8d0ff;
+    --tint-orange-bg: #3a2216; --tint-orange: #f5a77a;
+    --tint-yellow-bg: #362c10; --tint-yellow: #f0cd6a;
     --shadow-card: 0 0 0 0.5px rgba(255, 255, 255, 0.06);
     --shadow-raised: 0 0 0 0.5px rgba(0, 0, 0, 0.3), 0 1px 3px rgba(0, 0, 0, 0.3);
     --shadow-popover: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.35);

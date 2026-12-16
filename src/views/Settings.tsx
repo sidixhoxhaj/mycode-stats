@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import type { Dataset, LimitHook, Rule, RuleKind, Settings as S, Tool } from "../types";
-import { breakdown, fmtAgo, toolName } from "../stats";
+import { breakdown, fmtAgo, tildePath, toolName } from "../stats";
 import { Screen } from "../components/Screen";
 import { DesktopIcon, LaptopIcon } from "../components/Icons";
 import { Button, Card, Dialog, ListRow, Pager, Segmented, Select, Switch, ToolTile, usePages } from "../ui";
@@ -122,7 +122,7 @@ function Sources({ data, s, update }: { data: Dataset | null; s: S; update: Upd 
             <ListRow
               key={src.tool + src.path}
               leading={<ToolTile tool={src.tool} />}
-              title={<code>{src.path}</code>}
+              title={<span title={src.path}>{tildePath(src.path)}</span>}
               sub={`${toolName(src.tool)} · ${src.account} · ${src.files} files`}
               trailing={extra.has(src.path) ? <Button variant="plain" onClick={() => remove(src.path)}>Remove</Button> : undefined}
             />
@@ -133,7 +133,7 @@ function Sources({ data, s, update }: { data: Dataset | null; s: S; update: Upd 
           </Row>
         </div>
         <div className="card-foot">
-          <Button variant="tinted" onClick={() => setAdding(true)} aria-haspopup="dialog">Add Folder…</Button>
+          <Button variant="plain" onClick={() => setAdding(true)} aria-haspopup="dialog">Add Folder…</Button>
         </div>
       </Card>
       <p className="ui-hint">Found automatically. Add a folder if you keep Claude Code or Codex somewhere else. Each folder counts as one account.</p>
@@ -283,7 +283,7 @@ function Profiles({ data, s, update }: { data: Dataset | null; s: S; update: Upd
           })}
         </div>
         <div className="card-foot">
-          <Button variant="tinted" onClick={() => open(null)} aria-haspopup="dialog">Add Profile…</Button>
+          <Button variant="plain" onClick={() => open(null)} aria-haspopup="dialog">Add Profile…</Button>
         </div>
       </Card>
       <p className="ui-hint">
@@ -384,7 +384,7 @@ function Sync({ data, s, update, saveNow, mobile, onSaved, onSyncNow, loading, o
           <span>{statusSub}</span>
         </span>
         {on ? (
-          <Button variant="tinted" onClick={onSyncNow} disabled={loading}>{loading ? "Syncing…" : "Sync Now"}</Button>
+          <Button variant="primary" onClick={onSyncNow} disabled={loading}>{loading ? "Syncing…" : "Sync Now"}</Button>
         ) : !mobile && signedIn ? (
           <Button variant="primary" onClick={() => { update({ sync_enabled: true }); onSaved(true); }}>Turn On</Button>
         ) : null}
@@ -396,12 +396,13 @@ function Sync({ data, s, update, saveNow, mobile, onSaved, onSyncNow, loading, o
             {pages.items.map((m) => {
               const u = usage.get(m.name);
               const stale = !m.local && m.last_sync > 0 && Date.now() / 1000 - m.last_sync > 2 * 86400;
-              const Icon = /book|laptop/i.test(m.name) ? LaptopIcon : DesktopIcon;
+              const laptop = /book|laptop/i.test(m.name);
+              const Icon = laptop ? LaptopIcon : DesktopIcon;
               return (
                 <ListRow
                   key={m.name}
-                  leading={<span className="device-icon"><Icon /></span>}
-                  title={<>{m.name}{m.local && <span className="badge">This device</span>}</>}
+                  leading={<span className={`device-icon ${laptop ? "laptop" : "desktop"}`}><Icon /></span>}
+                  title={<>{m.name}{m.local && <span className="badge accent">This device</span>}</>}
                   sub={
                     <span className="device-status">
                       <i className={stale ? "warn" : "ok"} aria-hidden="true" />
@@ -459,21 +460,34 @@ function Sync({ data, s, update, saveNow, mobile, onSaved, onSyncNow, loading, o
         {note && <p className="ui-hint">{note}</p>}
         {!signedIn && <p className="ui-hint">The email and password of a user in your Supabase project (Authentication → Users).</p>}
         <div className="privacy">
-          <div>
-            <h3>What goes to Supabase</h3>
-            <ul><li>Tokens and models</li><li>Project folder names</li><li>Session times and tool-call counts</li><li>Account email and profile</li></ul>
+          <div className="privacy-row">
+            <span className="privacy-icon out" aria-hidden="true">
+              <svg viewBox="0 0 20 20" className="icon"><path d="M6 15.5h8.2a3.3 3.3 0 0 0 .4-6.6 4.8 4.8 0 0 0-9.2 1.2A2.7 2.7 0 0 0 6 15.5Z" /></svg>
+            </span>
+            <div>
+              <h3>What goes to Supabase</h3>
+              <ul>
+                <li>Tokens and models</li><li>Project folder names</li><li>Session times and tool-call counts</li>
+                <li>Account email and profile</li><li>Plan limits</li><li>Profiles and home folder names</li>
+              </ul>
+            </div>
           </div>
-          <div>
-            <h3>What stays on this device</h3>
-            <ul><li>Prompts and replies</li><li>File contents and tool inputs</li><li>Full folder paths</li></ul>
+          <div className="privacy-row">
+            <span className="privacy-icon stays" aria-hidden="true">
+              <svg viewBox="0 0 20 20" className="icon"><path d="M10 2.8 4.2 5v4.6c0 3.6 2.4 6.4 5.8 7.6 3.4-1.2 5.8-4 5.8-7.6V5L10 2.8Z" /><path d="m7.4 10 1.8 1.8 3.5-3.6" /></svg>
+            </span>
+            <div>
+              <h3>What stays on this device</h3>
+              <ul><li>Prompts and replies</li><li>File contents and tool inputs</li><li>Full folder paths</li></ul>
+            </div>
           </div>
         </div>
       </Card>
 
       {!mobile && signedIn && (
-        <Card title="Danger zone">
+        <Card title="Danger zone" className="danger-zone">
           <Row label="Remove this device's data from sync" sub="Deletes what this device uploaded. Your local logs stay.">
-            <Button variant="danger" onClick={() => setConfirm(true)} aria-haspopup="dialog">Remove…</Button>
+            <Button variant="destructive" onClick={() => setConfirm(true)} aria-haspopup="dialog">Remove…</Button>
           </Row>
         </Card>
       )}

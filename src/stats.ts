@@ -526,3 +526,10 @@ export function fmtAgo(ts: number): string {
 }
 
 export const toolName = (t: Tool) => (t === "claude-code" ? "Claude Code" : "Codex");
+
+/** Shortens a folder in the user's home to `~/…` for display: /Users/me/.claude → ~/.claude. */
+export function tildePath(p: string): string {
+  const m = p.match(/^(?:\/Users\/[^/]+|\/home\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)([\\/].*)?$/);
+  if (!m) return p;
+  return `~${(m[1] ?? "").replace(/\\/g, "/")}`;
+}

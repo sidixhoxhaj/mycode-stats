@@ -3,8 +3,9 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import { applyPlatform } from "./ui/platform";
 import "./ui/tokens.css";
-import "./styles.css";
 import "./ui/ui.css";
+// Screen styles come after the kit, so they can adjust its pieces.
+import "./styles.css";
 
 applyPlatform();
 

@@ -1,6 +1,7 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
-type Variant = "primary" | "secondary" | "tinted" | "danger" | "plain";
+/** `danger`: red text, for a dialog's destructive choice. `destructive`: filled red, for a danger zone. */
+type Variant = "primary" | "secondary" | "tinted" | "danger" | "destructive" | "plain";
 
 /** Push button. Primary is the one main action on a screen. */
 export function Button({ variant = "secondary", className = "", ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
