@@ -1,0 +1,745 @@
+use mycode_core::limits::{self, HookState};
+use mycode_core::model::{Dataset, LimitWindow, MachineInfo, SyncStatus, Tool};
+use mycode_core::pricing::Pricing;
+use mycode_core::profiles::{self, LoginEvent, ProfileSettings};
+use mycode_core::supabase::{self, AuthSession, SupabaseConfig, SyncCache};
+use mycode_core::{apply_pricing, machine_name, os_name, sources, DirSetting, Resolver, Scanner};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+const KEYRING_SERVICE: &str = "mycode-stats";
+const KEYRING_USER: &str = "supabase-session";
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct Settings {
+    pub auto_detect: bool,
+    pub claude_dirs: Vec<DirSetting>,
+    pub codex_dirs: Vec<DirSetting>,
+    pub machine_name: String,
+    pub sync_enabled: bool,
+    pub supabase: SupabaseConfig,
+    pub refresh_minutes: u32,
+    pub profiles: ProfileSettings,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            auto_detect: true,
+            claude_dirs: vec![],
+            codex_dirs: vec![],
+            machine_name: String::new(),
+            sync_enabled: false,
+            supabase: SupabaseConfig::default(),
+            refresh_minutes: 10,
+            profiles: ProfileSettings::default(),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Inner {
+    scanner: Scanner,
+    logins: Option<Vec<LoginEvent>>,
+    pricing: Option<(Arc<Pricing>, Instant)>,
+}
+
+#[derive(Default, Clone)]
+struct AppState(Arc<Mutex<Inner>>);
+
+fn config_dir(app: &AppHandle) -> PathBuf {
+    app.path()
+        .app_config_dir()
+        .unwrap_or_else(|_| PathBuf::from("."))
+}
+fn cache_dir(app: &AppHandle) -> PathBuf {
+    app.path()
+        .app_cache_dir()
+        .unwrap_or_else(|_| PathBuf::from("."))
+}
+
+fn write_private(path: &PathBuf, data: &str) -> Result<(), String> {
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, data).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+fn read_settings(app: &AppHandle) -> Settings {
+    std::fs::read_to_string(config_dir(app).join("settings.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+// ---- login tracking: remembers which account each config folder had, and when ----
+
+fn logins_file(app: &AppHandle) -> PathBuf {
+    app.path()
+        .app_data_dir()
+        .unwrap_or_else(|_| PathBuf::from("."))
+        .join("logins.json")
+}
+
+/// Records any account switch since the last check. Returns the full login log.
+fn track_logins(app: &AppHandle, state: &AppState) -> Vec<LoginEvent> {
+    let settings = read_settings(app);
+    let srcs = sources::discover(
+        settings.auto_detect,
+        &settings.claude_dirs,
+        &settings.codex_dirs,
+    );
+    let mut inner = state.0.lock().unwrap();
+    if inner.logins.is_none() {
+        inner.logins = Some(
+            std::fs::read_to_string(logins_file(app))
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default(),
+        );
+    }
+    let log = inner.logins.as_mut().unwrap();
+    let now = chrono::Utc::now().timestamp();
+    let mut changed = false;
+    for src in srcs.iter().filter(|s| !s.manual_label) {
+        changed |= profiles::track_login(
+            log,
+            src.tool,
+            &src.root,
+            sources::current_email(src.tool, &src.root),
+            now,
+        );
+    }
+    if changed {
+        let _ = write_private(
+            &logins_file(app),
+            &serde_json::to_string_pretty(log).unwrap_or_default(),
+        );
+    }
+    log.clone()
+}
+
+// ---- login session: OS keychain first, private file as fallback ----
+
+fn auth_file(app: &AppHandle) -> PathBuf {
+    config_dir(app).join("session.json")
+}
+
+fn load_auth(app: &AppHandle) -> Option<AuthSession> {
+    if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER) {
+        if let Ok(s) = entry.get_password() {
+            if let Ok(a) = serde_json::from_str(&s) {
+                return Some(a);
+            }
+        }
+    }
+    std::fs::read_to_string(auth_file(app))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+}
+
+fn store_auth(app: &AppHandle, a: &AuthSession) {
+    let json = serde_json::to_string(a).unwrap_or_default();
+    let in_keychain = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)
+        .and_then(|e| e.set_password(&json))
+        .is_ok();
+    if in_keychain {
+        let _ = std::fs::remove_file(auth_file(app));
+    } else {
+        let _ = write_private(&auth_file(app), &json);
+    }
+}
+
+fn clear_auth(app: &AppHandle) {
+    if let Ok(e) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER) {
+        let _ = e.delete_credential();
+    }
+    let _ = std::fs::remove_file(auth_file(app));
+    let _ = std::fs::remove_file(cache_dir(app).join("sync-cache.json"));
+}
+
+fn this_machine(s: &Settings) -> String {
+    let n = s.machine_name.trim();
+    if n.is_empty() {
+        machine_name()
+    } else {
+        n.to_string()
+    }
+}
+
+// ---- commands ----
+
+#[tauri::command]
+fn get_settings(app: AppHandle) -> Settings {
+    let mut s = read_settings(&app);
+    if s.machine_name.trim().is_empty() {
+        s.machine_name = machine_name();
+    }
+    s
+}
+
+#[tauri::command]
+fn save_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
+    let json = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
+    write_private(&config_dir(&app).join("settings.json"), &json)
+}
+
+#[tauri::command]
+async fn sign_in(app: AppHandle, email: String, password: String) -> Result<String, String> {
+    let cfg = read_settings(&app).supabase;
+    if !cfg.is_set() {
+        return Err("Add your Supabase URL and publishable key first.".into());
+    }
+    let a =
+        tauri::async_runtime::spawn_blocking(move || supabase::sign_in(&cfg, &email, &password))
+            .await
+            .map_err(|e| e.to_string())??;
+    store_auth(&app, &a);
+    Ok(a.email)
+}
+
+#[tauri::command]
+async fn sign_out(app: AppHandle) -> Result<(), String> {
+    let cfg = read_settings(&app).supabase;
+    if let Some(a) = load_auth(&app) {
+        let _ = tauri::async_runtime::spawn_blocking(move || supabase::sign_out(&cfg, &a)).await;
+    }
+    clear_auth(&app);
+    Ok(())
+}
+
+#[tauri::command]
+async fn delete_machine_data(app: AppHandle) -> Result<(), String> {
+    if VIEW_ONLY {
+        return Err("Not available in the phone app.".into());
+    }
+    let s = read_settings(&app);
+    let a = load_auth(&app).ok_or("Not signed in")?;
+    let machine = this_machine(&s);
+    let app2 = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let a = match supabase::ensure_fresh(&s.supabase, &a)? {
+            Some(n) => {
+                store_auth(&app2, &n);
+                n
+            }
+            None => a,
+        };
+        supabase::delete_machine(&s.supabase, &a, &machine)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let _ = std::fs::remove_file(cache_dir(&app).join("sync-cache.json"));
+    Ok(())
+}
+
+#[tauri::command]
+async fn load_data(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    sync: bool,
+) -> Result<Dataset, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || collect(&app, &state, sync))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+// ---- plan limits ----
+
+/// Limit windows seen so far. Claude Code only shows the current ones, so the app keeps history.
+fn limits_file(app: &AppHandle) -> PathBuf {
+    app.path()
+        .app_data_dir()
+        .unwrap_or_else(|_| PathBuf::from("."))
+        .join("limits.json")
+}
+
+fn update_limit_history(app: &AppHandle, new: Vec<LimitWindow>) -> Vec<LimitWindow> {
+    let path = limits_file(app);
+    let mut all: Vec<LimitWindow> = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    let before = all.clone();
+    limits::merge(&mut all, new);
+    let keep_from = chrono::Utc::now().timestamp() - 400 * 86400;
+    all.retain(|w| w.resets_at >= keep_from);
+    if all != before {
+        let _ = write_private(&path, &serde_json::to_string(&all).unwrap_or_default());
+    }
+    all
+}
+
+#[derive(Serialize)]
+struct LimitHook {
+    path: String,
+    account: String,
+    state: HookState,
+}
+
+fn claude_roots(app: &AppHandle) -> Vec<(PathBuf, String)> {
+    let settings = read_settings(app);
+    sources::discover(
+        settings.auto_detect,
+        &settings.claude_dirs,
+        &settings.codex_dirs,
+    )
+    .into_iter()
+    .filter(|s| s.tool == Tool::ClaudeCode && s.root.is_dir())
+    .map(|s| (s.root, s.account))
+    .collect()
+}
+
+/// Whether each Claude Code folder saves its plan limits for the app.
+#[tauri::command]
+fn claude_limit_hooks(app: AppHandle) -> Vec<LimitHook> {
+    if VIEW_ONLY {
+        return vec![];
+    }
+    claude_roots(&app)
+        .into_iter()
+        .map(|(root, account)| LimitHook {
+            state: limits::hook_state(&root),
+            path: root.to_string_lossy().into(),
+            account,
+        })
+        .collect()
+}
+
+#[tauri::command]
+fn set_claude_limit_hooks(app: AppHandle, on: bool) -> Result<Vec<LimitHook>, String> {
+    if VIEW_ONLY {
+        return Err("Not available on this device".into());
+    }
+    let mut errors = Vec::new();
+    for (root, _) in claude_roots(&app) {
+        if let Err(e) = limits::set_hook(&root, on) {
+            errors.push(e);
+        }
+    }
+    if errors.is_empty() {
+        Ok(claude_limit_hooks(app))
+    } else {
+        Err(errors.join("\n"))
+    }
+}
+
+/// The phone app only views synced data: it has no logs to scan and never uploads.
+const VIEW_ONLY: bool = cfg!(mobile);
+
+#[derive(Serialize)]
+struct AppInfo {
+    mobile: bool,
+}
+
+#[tauri::command]
+fn app_info() -> AppInfo {
+    AppInfo { mobile: VIEW_ONLY }
+}
+
+fn collect(app: &AppHandle, state: &AppState, do_sync: bool) -> Dataset {
+    let settings = read_settings(app);
+    let machine = if VIEW_ONLY {
+        String::new()
+    } else {
+        this_machine(&settings)
+    };
+
+    let (local, tracking_since) = if VIEW_ONLY {
+        (
+            mycode_core::Local {
+                records: vec![],
+                sessions: vec![],
+                sources: vec![],
+                limits: vec![],
+            },
+            0,
+        )
+    } else {
+        let srcs = sources::discover(
+            settings.auto_detect,
+            &settings.claude_dirs,
+            &settings.codex_dirs,
+        );
+        let logins = track_logins(app, state);
+        let resolver = Resolver::new(&settings.profiles, &logins);
+        let local = state
+            .0
+            .lock()
+            .unwrap()
+            .scanner
+            .scan(&machine, &srcs, &resolver);
+        (local, logins.iter().map(|e| e.ts).min().unwrap_or(0))
+    };
+
+    let pricing = {
+        let mut inner = state.0.lock().unwrap();
+        let stale = inner
+            .pricing
+            .as_ref()
+            .map(|(_, t)| t.elapsed() > Duration::from_secs(6 * 3600))
+            .unwrap_or(true);
+        if stale {
+            let p = Pricing::load(Some(&cache_dir(app).join("prices.json")));
+            inner.pricing = Some((Arc::new(p), Instant::now()));
+        }
+        inner.pricing.as_ref().unwrap().0.clone()
+    };
+
+    let limits = if VIEW_ONLY {
+        vec![]
+    } else {
+        update_limit_history(app, local.limits)
+    };
+    let mut records = local.records;
+    let mut sessions = local.sessions;
+    let mut machines = Vec::new();
+    if !VIEW_ONLY {
+        machines.push(MachineInfo {
+            name: machine.clone(),
+            os: os_name(),
+            last_sync: 0,
+            local: true,
+        });
+    }
+    let mut status = SyncStatus {
+        enabled: (VIEW_ONLY || settings.sync_enabled) && settings.supabase.is_set(),
+        ..Default::default()
+    };
+
+    if status.enabled {
+        let cache_path = cache_dir(app).join("sync-cache.json");
+        let mut cache: SyncCache = std::fs::read_to_string(&cache_path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        match load_auth(app) {
+            None => status.error = Some("Not signed in".into()),
+            Some(a) => match supabase::ensure_fresh(&settings.supabase, &a) {
+                Err(e) => status.error = Some(e),
+                Ok(n) => {
+                    let a = match n {
+                        Some(n) => {
+                            store_auth(app, &n);
+                            n
+                        }
+                        None => a,
+                    };
+                    status.signed_in_as = Some(a.email.clone());
+                    if do_sync {
+                        let os = os_name();
+                        let upload = (!VIEW_ONLY).then(|| supabase::Upload {
+                            machine: &machine,
+                            os: &os,
+                            records: &records,
+                            sessions: &sessions,
+                        });
+                        match supabase::sync(&settings.supabase, &a, &mut cache, upload) {
+                            Ok(n) => {
+                                status.pushed_rows = n;
+                                status.last_push = chrono::Utc::now().timestamp();
+                            }
+                            Err(e) => status.error = Some(e),
+                        }
+                        let _ = write_private(
+                            &cache_path,
+                            &serde_json::to_string(&cache).unwrap_or_default(),
+                        );
+                    }
+                }
+            },
+        }
+        // Show other machines from the cache (also when offline).
+        if cache.user_id.is_empty() || status.signed_in_as.is_some() || status.error.is_some() {
+            let other = |m: &str| VIEW_ONLY || m != machine;
+            records.extend(
+                cache
+                    .records
+                    .values()
+                    .filter(|r| other(&r.machine))
+                    .cloned(),
+            );
+            sessions.extend(
+                cache
+                    .sessions
+                    .values()
+                    .filter(|s| other(&s.machine))
+                    .cloned(),
+            );
+            machines.extend(cache.machines.values().filter(|m| other(&m.name)).cloned());
+        }
+    }
+
+    let (est, unk) = apply_pricing(&mut records, &pricing);
+    Dataset {
+        generated_at: chrono::Utc::now().timestamp(),
+        machine,
+        machines,
+        sync: status,
+        records,
+        sessions,
+        sources: local.sources,
+        pricing_source: pricing.source.clone(),
+        estimated_models: est,
+        unpriced_models: unk,
+        profiles: settings.profiles.profiles.clone(),
+        tracking_since,
+        limits,
+    }
+}
+
+/// Set only by Quit in the menu bar menu. Any other quit (⌘Q, Dock, app menu) keeps the app
+/// running in the menu bar, so it keeps tracking account switches and plan limits.
+#[cfg(desktop)]
+static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Hides the window and, on macOS, the Dock icon: the app lives on in the menu bar.
+#[cfg(desktop)]
+fn to_background(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.hide();
+    }
+    #[cfg(target_os = "macos")]
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+}
+
+#[cfg(desktop)]
+fn show_window(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+/// Menu bar / tray glyph: the brand mark (prompt and three bars), 32×32 px (16 pt on Retina).
+/// `icons/tray.alpha` is its alpha mask, made by scripts/make-icons.py. Black on macOS, used as a
+/// template image so the system tints it; white on Windows and Linux, as on their dark taskbars.
+#[cfg(desktop)]
+fn tray_glyph(rgb: [u8; 3]) -> tauri::image::Image<'static> {
+    const N: u32 = 32;
+    let alpha = include_bytes!("../icons/tray.alpha");
+    let px = alpha
+        .iter()
+        .flat_map(|&a| [rgb[0], rgb[1], rgb[2], a])
+        .collect::<Vec<u8>>();
+    tauri::image::Image::new_owned(px, N, N)
+}
+
+/// What the menu bar menu shows; computed by the UI (stats.ts) from all synced devices.
+#[derive(Deserialize)]
+struct TraySummary {
+    today: String,
+    accounts: Vec<TrayAccount>,
+}
+
+#[derive(Deserialize)]
+struct TrayAccount {
+    account: String,
+    today: String,
+    week: String,
+    limits: Vec<String>,
+}
+
+#[cfg(desktop)]
+fn tray_menu<R: tauri::Runtime, M: Manager<R>>(
+    app: &M,
+    summary: Option<&TraySummary>,
+) -> tauri::Result<tauri::menu::Menu<R>> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    let menu = Menu::new(app)?;
+    // Info rows open the app when clicked; ids starting with "open" do that.
+    let mut n = 0;
+    let mut info = |text: String| {
+        n += 1;
+        MenuItem::with_id(app, format!("open-{n}"), text, true, None::<&str>)
+    };
+    menu.append(&MenuItem::with_id(
+        app,
+        "title",
+        "MyCode Stats",
+        false,
+        None::<&str>,
+    )?)?;
+    match summary {
+        None => menu.append(&info("Loading…".into())?)?,
+        Some(s) => {
+            menu.append(&info(format!("Today: {} tokens, all devices", s.today))?)?;
+            if !s.accounts.is_empty() {
+                menu.append(&PredefinedMenuItem::separator(app)?)?;
+                menu.append(&MenuItem::with_id(
+                    app,
+                    "accounts",
+                    "Accounts",
+                    false,
+                    None::<&str>,
+                )?)?;
+            }
+            for a in &s.accounts {
+                menu.append(&info(a.account.clone())?)?;
+                if a.limits.is_empty() {
+                    menu.append(&info(format!(
+                        "    Today {} · This week {}",
+                        a.today, a.week
+                    ))?)?;
+                }
+                for l in &a.limits {
+                    menu.append(&info(format!("    {l}"))?)?;
+                }
+            }
+        }
+    }
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "open",
+        "Open MyCode Stats",
+        true,
+        None::<&str>,
+    )?)?;
+    let settings = if cfg!(target_os = "macos") {
+        "Settings…"
+    } else {
+        "Settings"
+    };
+    menu.append(&MenuItem::with_id(
+        app,
+        "settings",
+        settings,
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "quit",
+        "Quit MyCode Stats",
+        true,
+        None::<&str>,
+    )?)?;
+    Ok(menu)
+}
+
+/// Updates the menu bar menu with the latest numbers.
+#[tauri::command]
+fn set_tray_summary(app: AppHandle, summary: TraySummary) -> Result<(), String> {
+    #[cfg(desktop)]
+    if let Some(tray) = app.tray_by_id("main") {
+        let menu = tray_menu(&app, Some(&summary)).map_err(|e| e.to_string())?;
+        tray.set_menu(Some(menu)).map_err(|e| e.to_string())?;
+    }
+    let _ = (&app, &summary);
+    Ok(())
+}
+
+/// Tray / menu bar icon: the desktop app keeps running there when the window is closed,
+/// so it can keep tracking account switches. Clicking it shows today's usage.
+#[cfg(desktop)]
+fn desktop_setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    use tauri::tray::TrayIconBuilder;
+
+    let menu = tray_menu(app, None)?;
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip("MyCode Stats")
+        .menu(&menu)
+        .show_menu_on_left_click(true)
+        .on_menu_event(|app, e| match e.id.as_ref() {
+            "quit" => {
+                QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
+                app.exit(0);
+            }
+            "settings" => {
+                show_window(app);
+                let _ = app.emit("navigate", "settings");
+            }
+            id if id.starts_with("open") => show_window(app),
+            _ => {}
+        });
+    if cfg!(target_os = "macos") {
+        tray = tray.icon_templated(tray_glyph([0, 0, 0]));
+    } else {
+        tray = tray.icon(tray_glyph([255, 255, 255]));
+    }
+    tray.build(app)?;
+
+    // Started at login with --hidden: stay in the tray.
+    if std::env::args().any(|a| a == "--hidden") {
+        to_background(app.handle());
+    } else {
+        show_window(app.handle());
+    }
+
+    // Check for account switches every 30 seconds while the app runs.
+    let handle = app.handle().clone();
+    let state = app.state::<AppState>().inner().clone();
+    std::thread::spawn(move || loop {
+        track_logins(&handle, &state);
+        std::thread::sleep(Duration::from_secs(30));
+    });
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(AppState::default())
+        .invoke_handler(tauri::generate_handler![
+            app_info,
+            get_settings,
+            save_settings,
+            load_data,
+            sign_in,
+            sign_out,
+            delete_machine_data,
+            claude_limit_hooks,
+            set_claude_limit_hooks,
+            set_tray_summary
+        ]);
+
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--hidden"]),
+        ))
+        .setup(|app| desktop_setup(app))
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                to_background(window.app_handle());
+            }
+        });
+
+    builder
+        .build(tauri::generate_context!())
+        .expect("error while building mycode-stats")
+        .run(|_app, _event| {
+            // Quitting any other way than from the menu bar menu keeps the app running there.
+            #[cfg(desktop)]
+            if let tauri::RunEvent::ExitRequested { api, .. } = &_event {
+                if !QUITTING.load(std::sync::atomic::Ordering::SeqCst) {
+                    api.prevent_exit();
+                    to_background(_app);
+                }
+            }
+            // macOS: clicking the Dock icon reopens the window.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                show_window(_app);
+            }
+        });
+}

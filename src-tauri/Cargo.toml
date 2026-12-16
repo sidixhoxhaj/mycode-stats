@@ -1,0 +1,26 @@
+[package]
+name = "mycode-stats"
+version = "1.0.0"
+description = "Usage and token cost dashboard for Claude Code and Codex"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "mycode_stats_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+mycode-core = { path = "../crates/core" }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+
+# Desktop only: start at login. The iPhone app is a viewer and doesn't need it.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-autostart = "2"

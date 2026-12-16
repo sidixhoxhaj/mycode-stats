@@ -1,0 +1,19 @@
+# mycode-stats
+
+> Desktop app (Tauri 2: Rust + React) that reads local Claude Code and Codex session logs and shows usage and API-equivalent token cost, with work/personal profiles and optional Supabase sync of counts only.
+
+## Start here
+- [AGENTS.md](AGENTS.md): rules, layout and commands for coding agents
+- [README.md](README.md): what it does, install, setup
+
+## Docs
+- [Architecture](docs/ARCHITECTURE.md): components, data flow, data model
+- [Log formats](docs/LOG-FORMATS.md): Claude Code and Codex JSONL formats and double-counting traps
+- [Security](SECURITY.md): what may leave the machine, threat model
+- [Decisions](docs/adr/README.md): architecture decision records
+
+## Code
+- [crates/core/src](crates/core/src): parsing, aggregation, pricing, profiles, Supabase sync
+- [src-tauri/src/lib.rs](src-tauri/src/lib.rs): app commands, keychain, login tracker, tray
+- [src/stats.ts](src/stats.ts): UI aggregation
+- [supabase/migrations](supabase/migrations): schema with RLS

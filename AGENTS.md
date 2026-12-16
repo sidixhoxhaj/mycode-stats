@@ -1,0 +1,101 @@
+# AGENTS.md
+
+Instructions for AI coding agents (Claude Code, Codex, Cursor, …) working in this repo.
+Humans: see [README.md](README.md).
+
+## What this is
+
+`mycode-stats` is a desktop app (Tauri 2: Rust + React) that reads the local session logs of
+**Claude Code** and **Codex**, and shows usage and API-equivalent token cost. It can split usage into
+profiles (work/personal) and optionally sync counts between machines through Supabase.
+
+Read before larger changes:
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): components, data flow, data model
+- [docs/LOG-FORMATS.md](docs/LOG-FORMATS.md): the Claude Code and Codex log formats and their traps
+- [SECURITY.md](SECURITY.md): privacy rules and threat model
+- [docs/adr/](docs/adr/): why things are the way they are. Don't reverse a decision without a new ADR.
+
+## Layout
+
+```
+crates/core/          Rust library, no UI. Parsing, aggregation, pricing, profiles, Supabase client, CLI.
+  src/parse.rs          Log parsers (one per tool)
+  src/lib.rs            Scanner: files → hourly Records + Sessions
+  src/sources.rs        Finds config folders, reads the logged-in email
+  src/profiles.rs       Profile rules, login timeline
+  src/limits.rs         Plan limits (5-hour, weekly), Claude Code status line hook
+  src/pricing.rs        LiteLLM prices + built-in fallback
+  src/supabase.rs       Auth + push/pull over PostgREST
+  src/bin/cli.rs        Terminal summary / JSON dump
+  tests/parse.rs        Fixture tests
+src-tauri/src/lib.rs  App shell: commands, settings, keychain, login tracker, tray
+                      (desktop parts behind #[cfg(desktop)]; the iPhone build is view-only)
+src/                  React UI (no chart library)
+  stats.ts              All filtering/aggregation for the UI
+  ui/                   Shared UI kit (ADR 0013): tokens.css (brand, semantic, per-platform skins),
+                        platform.ts, atoms/ (Button, Switch…), molecules/ (Card, Stat, Dialog…), ui.css
+  components/           Organisms: Sidebar, Screen (page header + scroll), Filters, Charts.tsx (SVG)
+  views/                Screens: Overview, Usage (Activity), Projects, Settings, Onboarding
+supabase/migrations/  Database schema (tables prefixed mycode_)
+scripts/              Demo log generator
+```
+
+## Commands
+
+```sh
+cargo test -p mycode-core          # unit + fixture tests (fast, no UI deps)
+npm run build                      # type-check + build the UI
+npm run tauri dev                  # run the app
+npm run tauri build                # installer for this OS
+npm run tauri ios dev              # iPhone app (on a Mac with Xcode)
+cargo run -p mycode-core --bin mycode-stats-cli            # summary of this machine
+cargo run -p mycode-core --bin mycode-stats-cli -- --json  # full dataset as JSON
+```
+
+UI preview without Tauri: generate demo data (see README → Development), then `npm run dev`.
+
+Before finishing any change, run `cargo test -p mycode-core` and `npm run build`. If you touched
+`src-tauri`, also run `cargo check -p mycode-stats`.
+
+## Rules
+
+1. **Never send content off the machine.** Only counts may be synced: tokens, model, project folder
+   *name*, session id, times, tool-call counts, account email, profile. Never prompts, replies, tool
+   inputs, file contents or full paths. See SECURITY.md.
+2. **Parsing is lossy by design and must be robust.** Logs are written by tools we don't control and
+   change between versions. Skip lines you can't read; never panic on bad input. Add a fixture test for
+   every format change.
+3. **Don't double count.** Claude Code repeats usage per content block and copies history on resume:
+   dedupe by `message.id:requestId`. Codex token counts are running totals: use deltas. See LOG-FORMATS.md.
+4. **Cost is computed, never stored.** Records carry tokens; `apply_pricing` adds cost when loading.
+5. **Timestamps are UTC unix seconds** everywhere in Rust and in the database. Convert to local time
+   only in the UI.
+6. **Schema changes** go in a new file in `supabase/migrations/`, keep RLS on every table, and must be
+   mirrored in `crates/core/src/supabase.rs` (row builders, conflict columns, pull mapping) and
+   `src/types.ts`.
+7. **Model types are shared.** A field added to `Record`/`Session`/`Dataset` in `crates/core/src/model.rs`
+   must also be added to `src/types.ts`. Use `#[serde(default)]` for new fields so old sync caches load.
+8. **Keep it light.** No new runtime dependencies (Rust or npm) without a reason in the PR/ADR. No chart
+   library; the UI is plain SVG + CSS.
+9. **Cross-platform.** Code paths must work on macOS, Windows, Linux and iOS (view-only).
+   Desktop-only features go behind `#[cfg(desktop)]` and `capabilities/desktop.json`. Handle `\` and `/` in paths;
+   use `dirs` for home/config dirs; no shelling out.
+10. **Charts:** color follows the tool (Claude Code dark blue, Codex light blue, from the brand ramp),
+    sequential ramps are one hue, and every chart has a hover tooltip. Text never uses series colors.
+
+## Style
+
+- UI: use semantic tokens from `src/ui/tokens.css`, never raw colors. Platform differences are
+  token changes; branch on `platform` only in shell pieces (sidebar selection, tray menus).
+
+- Rust: stable, edition 2021, `cargo fmt`. Errors in the app layer are `String` for Tauri; the core
+  avoids `unwrap()` on external data.
+- TypeScript: strict mode, function components, no state libraries. Keep aggregation in `stats.ts`, not
+  in components.
+- Plain, short user-facing text. Say what the user can do, not how the code works.
+
+## Making a decision
+
+If a change alters architecture, storage, privacy or a dependency, add an ADR: copy
+`docs/adr/0000-template.md` to the next number and link it from `docs/adr/README.md`.

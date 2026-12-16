@@ -1,0 +1,63 @@
+# Security and privacy
+
+mycode-stats reads logs that contain your prompts, code and file paths. The design rule is simple:
+**content stays on the machine; only counts can leave it, and only to your own Supabase project.**
+
+## What leaves the machine
+
+Only when sync is turned on, and only to the Supabase project set in Settings:
+
+| Sent | Never sent |
+|---|---|
+| Token counts per hour, request count | Prompts, replies, thinking |
+| Model name | Tool inputs and outputs, commands run |
+| Project folder **name** (e.g. `boosq`) | Full paths (`project_path` stays local) |
+| Session id, start and end time | File contents, diffs |
+| Tool-call counts by tool name | Your Claude/Codex tokens or `auth.json` |
+| Account email, profile name, machine name, OS | Settings, keys, the login session |
+
+Plan limits (percentages and reset times) are never synced. If you turn on Claude plan-limit tracking, the
+app edits the status line in the Claude folder's `settings.json` (with your permission, undone when you turn
+it off) so Claude Code saves its status line input to `mycode-stats-limits.json` in that folder. That file
+stays on the machine, and the app reads only `rate_limits` from it (ADR 0012).
+
+The only other network request is a download of the public LiteLLM price list
+(`raw.githubusercontent.com`). There is no telemetry.
+
+## Protection
+
+- **Row-level security** on every `mycode_*` table: a signed-in user can only read and write rows where
+  `user_id = auth.uid()`. `anon` has no access. The publishable key in the app grants nothing by itself.
+- **Accounts:** create the user yourself in the Supabase dashboard and turn off public sign-ups.
+- **Login session** (access + refresh token) is stored in the OS keychain (macOS Keychain, Windows
+  Credential Manager, Linux Secret Service). If that's unavailable, a file only your user can read
+  (0600). Signing out removes it and the sync cache.
+- **Local files** (settings, login log, price and sync caches) are written with owner-only permissions
+  on macOS/Linux.
+- **Reading logs:** the app only reads. It never writes to `~/.claude` or `~/.codex`. From their login
+  files it takes only the email (for Codex, decoded from the ID token in `auth.json`); tokens are never
+  stored or sent.
+- **Delete:** Settings → *Delete this machine's synced data* removes that machine's rows. Deleting the
+  Supabase user removes all its rows (`on delete cascade`).
+- **Webview:** strict CSP; the UI cannot make network requests. All HTTP goes through the Rust core.
+
+## Threat model
+
+| Threat | Mitigation |
+|---|---|
+| Someone gets the publishable key | RLS: no rows without a valid user session. |
+| Someone signs up to your project | Turn off sign-ups; rows are per user anyway. |
+| Shared Supabase project (e.g. your site's) | Tables prefixed `mycode_`; the site's policies are separate. Use a separate user if the site gives "authenticated" users rights. |
+| Another local user reads your data | Owner-only file permissions; keychain for the session. |
+| Malicious or corrupt log lines | Parser skips bad lines; no code paths run log content. |
+| Stolen laptop | Same as any app: rely on disk encryption and OS login. Sign out to revoke the refresh token. |
+
+## Reporting a problem
+
+This is a private project. Open an issue in the repo, or tell the owner directly.
+
+## For contributors (and AI agents)
+
+Any change that adds a field to the synced rows, a new network destination, or a new file on disk needs
+a review against this document (`privacy-reviewer` agent in Claude Code) and an ADR if it changes the
+lists above.

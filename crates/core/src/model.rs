@@ -1,0 +1,148 @@
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[serde(rename_all = "kebab-case")]
+pub enum Tool {
+    ClaudeCode,
+    Codex,
+}
+
+/// Token counts. `input` is fresh (non-cached) input only.
+/// `reasoning` is informational: it is already included in `output`.
+#[derive(Serialize, Deserialize, Clone, Copy, Default, Debug, PartialEq)]
+pub struct Tokens {
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write_5m: u64,
+    pub cache_write_1h: u64,
+    pub reasoning: u64,
+}
+
+impl Tokens {
+    pub fn add(&mut self, o: &Tokens) {
+        self.input += o.input;
+        self.output += o.output;
+        self.cache_read += o.cache_read;
+        self.cache_write_5m += o.cache_write_5m;
+        self.cache_write_1h += o.cache_write_1h;
+        self.reasoning += o.reasoning;
+    }
+    pub fn total(&self) -> u64 {
+        self.input + self.output + self.cache_read + self.cache_write_5m + self.cache_write_1h
+    }
+    pub fn is_zero(&self) -> bool {
+        self.total() == 0
+    }
+}
+
+/// Usage aggregated per hour (UTC) and per tool/account/project/model/session.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Record {
+    pub machine: String,
+    pub tool: Tool,
+    pub account: String,
+    #[serde(default)]
+    pub profile: String,
+    pub project: String,
+    pub model: String,
+    pub session_id: String,
+    pub subagent: bool,
+    /// Unix seconds at the start of the UTC hour.
+    pub hour: i64,
+    pub tokens: Tokens,
+    pub requests: u64,
+    pub cost: f64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Session {
+    pub machine: String,
+    pub tool: Tool,
+    pub account: String,
+    #[serde(default)]
+    pub profile: String,
+    pub project: String,
+    pub project_path: String,
+    pub session_id: String,
+    /// Unix seconds.
+    pub start: i64,
+    pub end: i64,
+    pub tool_calls: BTreeMap<String, u64>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct SourceInfo {
+    pub tool: Tool,
+    pub path: String,
+    pub account: String,
+    pub files: usize,
+    pub exists: bool,
+    pub auto_detected: bool,
+}
+
+/// Plan usage-limit window: the 5-hour session or the weekly limit.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[serde(rename_all = "kebab-case")]
+pub enum LimitKind {
+    Session,
+    Week,
+}
+
+/// One limit window as seen by the tool: how much of the plan limit was used.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct LimitWindow {
+    pub tool: Tool,
+    pub account: String,
+    pub kind: LimitKind,
+    /// Unix seconds when the window resets (its end).
+    pub resets_at: i64,
+    /// Highest percentage (0–100) seen in this window.
+    pub used_percent: f64,
+    /// Unix seconds of the latest reading.
+    pub seen_at: i64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct Dataset {
+    pub generated_at: i64,
+    pub machine: String,
+    pub machines: Vec<MachineInfo>,
+    pub sync: SyncStatus,
+    pub records: Vec<Record>,
+    pub sessions: Vec<Session>,
+    pub sources: Vec<SourceInfo>,
+    pub pricing_source: String,
+    /// Models priced by family fallback (approximate).
+    pub estimated_models: Vec<String>,
+    /// Models with no known price (cost counted as 0).
+    pub unpriced_models: Vec<String>,
+    /// Profile names, in the order set in settings.
+    #[serde(default)]
+    pub profiles: Vec<String>,
+    /// Unix seconds when login tracking began (0 if never).
+    #[serde(default)]
+    pub tracking_since: i64,
+    /// Plan limit windows (this machine only; not synced).
+    #[serde(default)]
+    pub limits: Vec<LimitWindow>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct MachineInfo {
+    pub name: String,
+    pub os: String,
+    /// Unix seconds of the last sync (0 for this machine).
+    pub last_sync: i64,
+    pub local: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct SyncStatus {
+    pub enabled: bool,
+    pub signed_in_as: Option<String>,
+    pub last_push: i64,
+    pub pushed_rows: usize,
+    pub error: Option<String>,
+}

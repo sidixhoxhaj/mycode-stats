@@ -1,0 +1,24 @@
+[package]
+name = "mycode-core"
+version = "1.0.0"
+edition = "2021"
+description = "Parses Claude Code and Codex logs into usage and cost stats"
+license = "MIT"
+
+[lib]
+name = "mycode_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mycode-stats-cli"
+path = "src/bin/cli.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] } # keeps key order when editing Claude Code settings.json
+chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
+walkdir = "2"
+dirs = "5"
+gethostname = "0.5"
+base64 = "0.22"
+ureq = { version = "2", default-features = false, features = ["tls", "json"] }

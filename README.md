@@ -1,0 +1,150 @@
+# MyCode Stats
+
+A small desktop app for macOS, Windows and Linux (plus a view-only iPhone app) that shows how much you use **Claude Code** and **Codex**:
+tokens, API-equivalent cost, and what uses the most. It reads the logs those tools already keep on your
+machine. You can optionally combine several machines through your own Supabase project.
+
+- **Cost and tokens over time**, split by tool
+- **When you use it**: weekday × hour heatmap and a 12-month calendar (local time)
+- **What uses the most**: projects, models, accounts, machines, sessions, tool calls, subagent share, cache hit rate
+- **Work and personal profiles**: split usage by profile, even when both accounts share one `~/.claude` folder
+- **Several accounts**: every Claude or Codex config folder is its own account (e.g. `~/.claude` and `~/.claude-work`)
+- **Light**: built with [Tauri](https://tauri.app), so it uses the system webview. Installers are about 5–10 MB.
+
+## Install
+
+Download the installer for your system from the [Releases](../../releases) page:
+
+| System | File |
+|---|---|
+| macOS (Apple Silicon) | `MyCode.Stats_x.y.z_Mac-Apple-Silicon.dmg` |
+| macOS (Intel) | `MyCode.Stats_x.y.z_Mac-Intel.dmg` |
+| Windows | `MyCode.Stats_x.y.z_x64-setup.exe` |
+| Ubuntu, Debian | `MyCode.Stats_x.y.z_amd64.deb` |
+| Fedora | `MyCode.Stats-x.y.z-1.x86_64.rpm` |
+
+The builds are not signed with an Apple or Microsoft certificate, so the first launch needs one extra step:
+
+- **macOS**: open the app once, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
+  Or, in Terminal: `xattr -dr com.apple.quarantine "/Applications/MyCode Stats.app"`
+- **Windows**: on the SmartScreen prompt click **More info → Run anyway**
+
+To make a new release, open **Actions → Release → Run workflow** (or push a tag like `v0.1.1`).
+It builds all installers and publishes them as a release.
+
+## iPhone app
+
+The iPhone app shows what your computers sync to Supabase. It has no logs of its own, so it never uploads.
+Build it on a Mac with Xcode and your Apple Developer account:
+
+```sh
+npm install
+npm run tauri ios init          # once; creates src-tauri/gen/apple (commit it)
+npm run tauri ios dev           # run in the iOS simulator
+npm run tauri -- ios dev --host # run on your iPhone (same Wi-Fi as the Mac)
+npm run tauri ios build         # build for TestFlight / App Store Connect
+```
+
+Set your team first: `export APPLE_DEVELOPMENT_TEAM=<team id>` (or set it in Xcode under Signing).
+In the app, open **Settings**, enter the Supabase URL and publishable key, and sign in.
+
+## Where the data comes from
+
+| Tool | Folder | Account name |
+|---|---|---|
+| Claude Code | `~/.claude/projects`, `~/.config/claude/projects`, `~/.claude-*/projects`, `$CLAUDE_CONFIG_DIR` | email from that folder's login, else the folder name |
+| Codex | `~/.codex/sessions`, `~/.codex/archived_sessions`, `~/.codex-*`, `$CODEX_HOME` | email from `auth.json`, else the folder name |
+
+On Windows `~` is your user folder (`C:\Users\<you>`). You can add other folders and rename accounts in **Settings**.
+
+**Using two Claude accounts:** give each one its own config folder, e.g.
+
+```sh
+alias claude-work='CLAUDE_CONFIG_DIR=~/.claude-work claude'
+```
+
+Folders named `~/.claude-something` are picked up automatically.
+
+## Profiles (work / personal)
+
+The logs don't say which account was used, so the app decides each session's profile in this order:
+
+1. **Config folder rule**, e.g. `~/.claude-work` → Work
+2. **Project folder rule**, e.g. `~/work` or `*/company/*` → Work
+3. **The account logged in at the time.** The app checks every 30 seconds which account each folder is
+   logged in to (the `/login` email for Claude Code, `auth.json` for Codex) and remembers when it changes.
+   Assign accounts to profiles in Settings, e.g. `me@company.com` → Work.
+4. **The default profile**
+
+Rule 3 only works while the app is running, so closing the window keeps it in the menu bar / tray
+(**Quit** from there to stop it). Turn on **Start at login** in Settings so it's always running. Usage from
+before the app was installed goes to the first account it saw in that folder; use project folder rules to fix
+that if needed.
+
+**About cost:** it's what the tokens would cost at API prices. Prices come from the public
+[LiteLLM price list](https://github.com/BerriAI/litellm), refreshed daily, with a built-in fallback.
+On a Pro/Max or ChatGPT plan you don't pay this, but it's a fair way to compare what uses the most.
+Models without a known price use their family's price and are listed under Settings → About the numbers.
+
+## Sync between machines (optional)
+
+Each machine sends only **counts** to your own Supabase project: tokens per hour, model, project folder
+name, session id, start and end times, and tool-call counts. **Prompts, replies, file contents and full
+paths never leave the machine.** Rows are protected by row-level security, so only your login can read
+them. The login is stored in the system keychain (macOS Keychain, Windows Credential Manager, Linux Secret
+Service).
+
+Setup (once):
+
+1. Create a Supabase project, or use an existing one (all tables are prefixed `mycode_`).
+2. Open **SQL Editor** and run [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql).
+3. Go to **Authentication → Users → Add user** and create a user with an email and password (or use an existing user).
+4. Go to **Authentication → Sign In / Providers** and turn off **Allow new users to sign up**, so nobody else can create an account.
+5. Copy the **Project URL** and the **publishable key** from **Project Settings → API Keys**.
+
+On every machine, open **Settings → Sync with Supabase**, paste the URL and key, and sign in. Each refresh
+pushes only changed rows and pulls the other machines' rows. **Delete this machine's synced data** removes
+everything that machine uploaded.
+
+## Development
+
+Needs Node 22+ and Rust (stable). On Linux also install the
+[Tauri prerequisites](https://tauri.app/start/prerequisites/) and `libdbus-1-dev`.
+
+```sh
+npm install
+npm run tauri dev        # run the app
+npm run tauri build      # build an installer for this system
+cargo test -p mycode-core
+```
+
+Browser preview with sample data (no Tauri needed):
+
+```sh
+python3 scripts/make-demo-logs.py /tmp/demo-home
+HOME=/tmp/demo-home cargo run -p mycode-core --bin mycode-stats-cli -- --json --offline > public/demo.json
+npm run dev              # open http://localhost:1420
+                         # add ?platform=windows or ?platform=linux for the other skins,
+                         # ?onboarding=1 for the first-run setup
+```
+
+There's also a terminal summary: `cargo run -p mycode-core --bin mycode-stats-cli`.
+
+App icons for every platform (and the tray glyph) come from `python3 scripts/make-icons.py`
+(needs `rsvg-convert` and Pillow).
+
+### Docs
+
+- [AGENTS.md](AGENTS.md): instructions for AI coding agents (also loaded by Claude Code via CLAUDE.md)
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/LOG-FORMATS.md](docs/LOG-FORMATS.md), [SECURITY.md](SECURITY.md)
+- [docs/adr/](docs/adr/README.md): architecture decision records
+
+### Layout
+
+```
+crates/core/        Rust: log parsers, pricing, Supabase sync, CLI
+src-tauri/          Tauri app shell and commands
+src/                React dashboard (no chart library; plain SVG and CSS)
+supabase/           Database schema with row-level security
+.github/workflows/  CI and release builds for macOS, Windows and Linux
+```

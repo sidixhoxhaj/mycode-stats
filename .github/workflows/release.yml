@@ -1,0 +1,82 @@
+name: Release
+
+# Builds installers for macOS (Apple Silicon + Intel), Windows and Linux.
+# Run it from the Actions tab, or push a tag like v0.1.0.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Downloads: .dmg per Mac chip, -setup.exe (Windows), .deb (Ubuntu/Debian) and .rpm (Fedora).
+          - platform: macos-latest
+            args: --target aarch64-apple-darwin --bundles dmg
+          - platform: macos-latest
+            args: --target x86_64-apple-darwin --bundles dmg
+          - platform: windows-latest
+            args: --bundles nsis
+          - platform: ubuntu-22.04
+            args: --bundles deb,rpm
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev pkg-config
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - run: npm ci
+
+      - uses: tauri-apps/tauri-action@v0
+        id: tauri
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
+          releaseName: MyCode Stats v__VERSION__
+          releaseBody: "Download the file for your system: Mac-Apple-Silicon.dmg (M1 and newer) or Mac-Intel.dmg for macOS, -setup.exe for Windows, .deb for Ubuntu and Debian, .rpm for Fedora."
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}
+
+      # tauri-action also uploads the bare macOS app as .app.tar.gz; keep only the .dmg,
+      # and name it by chip (Apple Silicon / Intel) instead of aarch64 / x64.
+      - name: Tidy macOS downloads
+        if: matrix.platform == 'macos-latest'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', steps.tauri.outputs.appVersion) }}"
+          for a in $(gh release view "$tag" --json assets --jq '.assets[].name | select(endswith(".app.tar.gz"))'); do
+            gh release delete-asset "$tag" "$a" -y
+          done
+          gh api "repos/${{ github.repository }}/releases/tags/$tag" --jq '.assets[] | "\(.id) \(.name)"' |
+          while read -r id name; do
+            new=$(echo "$name" | sed -e 's/_aarch64\.dmg$/_Mac-Apple-Silicon.dmg/' -e 's/_x64\.dmg$/_Mac-Intel.dmg/')
+            if [ "$new" != "$name" ]; then
+              gh api -X PATCH "repos/${{ github.repository }}/releases/assets/$id" -f name="$new" > /dev/null
+            fi
+          done
