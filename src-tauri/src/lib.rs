@@ -758,6 +758,12 @@ fn collect(app: &AppHandle, state: &AppState, do_sync: bool) -> Dataset {
         inner.pricing.as_ref().unwrap().0.clone()
     };
 
+    // Insights from this device's parsed logs: same file cache as the scan, in memory only.
+    let insights = {
+        let files = state.0.lock().unwrap().scanner.steps(&srcs);
+        mycode_core::insights::compute(&files, &pricing, &machine, mycode_core::now())
+    };
+
     let limits = update_limit_history(app, local.limits);
     let merged = {
         let _guard = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -848,6 +854,7 @@ fn collect(app: &AppHandle, state: &AppState, do_sync: bool) -> Dataset {
         limits,
         history_since,
         history_kept,
+        insights,
     }
 }
 

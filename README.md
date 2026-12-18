@@ -57,6 +57,14 @@ alias claude-work='CLAUDE_CONFIG_DIR=~/.claude-work claude'
 
 Folders named `~/.claude-something` are picked up automatically.
 
+## Insights
+
+The **Insights** page looks at the last 30 days of logs on this device and points out habits that use
+more tokens than needed: sessions that run too long, huge command output, coming back to an old session
+after a break, Opus doing simple agent work, a long `CLAUDE.md`, and more. Each one shows about how much
+of your usage it took and what to do about it. It uses fixed rules, not a model, and nothing it finds
+leaves your device. Details in [docs/INSIGHTS.md](docs/INSIGHTS.md).
+
 ## Profiles (work / personal)
 
 The logs don't say which account was used, so the app decides each session's profile in this order:

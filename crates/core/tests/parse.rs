@@ -386,3 +386,142 @@ fn history_keeps_deleted_logs_without_double_counting() {
     assert!(m2.from_history >= 1);
     let _ = fs::remove_dir_all(&root);
 }
+
+// ---------- steps for the insights (docs/INSIGHTS.md). All lines are synthetic. ----------
+
+/// An RFC 3339 time `ago` seconds before now, so steps stay inside the 31-day window.
+fn ago(secs: i64) -> String {
+    jiff::Timestamp::from_second(mycode_core::now() - secs)
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn claude_steps_from_tool_use_and_results() {
+    use mycode_core::parse::{parse_claude, StepKind};
+    let root = tmp("steps");
+    let file = root.join("s9.jsonl");
+    let t = ago(3600);
+    let usage = r#""usage":{"input_tokens":5,"output_tokens":50,"cache_read_input_tokens":9000,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":800}}"#;
+    let lines = [
+        // A real prompt, then a slash command and a meta line that are not prompts.
+        format!(r#"{{"type":"user","sessionId":"s9","cwd":"/code/app","timestamp":"{t}","message":{{"role":"user","content":"please fix the failing test in the parser module"}}}}"#),
+        format!(r#"{{"type":"user","sessionId":"s9","timestamp":"{t}","message":{{"content":"<command-name>/clear</command-name>"}}}}"#),
+        format!(r#"{{"type":"user","sessionId":"s9","timestamp":"{t}","isMeta":true,"message":{{"content":"meta text"}}}}"#),
+        // One reply over two lines with the same usage: one request step.
+        format!(r#"{{"type":"assistant","sessionId":"s9","timestamp":"{t}","requestId":"r1","message":{{"id":"m1","model":"claude-sonnet-4-5","content":[{{"type":"tool_use","id":"tu1","name":"Read","input":{{"file_path":"/code/app/src/a.rs","offset":10,"limit":20}}}}],{usage}}}}}"#),
+        format!(r#"{{"type":"assistant","sessionId":"s9","timestamp":"{t}","requestId":"r1","message":{{"id":"m1","model":"claude-sonnet-4-5","content":[{{"type":"tool_use","id":"tu2","name":"Bash","input":{{"command":"cd /code/app && API_KEY=secret npm test -- --watch"}}}}],{usage}}}}}"#),
+        // Results: content as a string, and as an array; toolUseResult as a string.
+        format!(r#"{{"type":"user","sessionId":"s9","timestamp":"{t}","toolUseResult":"Error: boom","message":{{"content":[{{"type":"tool_result","tool_use_id":"tu1","content":"0123456789"}}]}}}}"#),
+        format!(r#"{{"type":"user","sessionId":"s9","timestamp":"{t}","toolUseResult":{{"stdout":""}},"message":{{"content":[{{"type":"tool_result","tool_use_id":"tu2","is_error":true,"content":[{{"type":"text","text":"Error at 0x1f2e3d4c line 42"}}]}}]}}}}"#),
+        format!(r#"{{"type":"system","subtype":"compact_boundary","sessionId":"s9","timestamp":"{t}"}}"#),
+        // Bad lines: missing fields, wrong types, not JSON.
+        format!(r#"{{"type":"assistant","timestamp":"{t}","message":{{"content":"oops"}}}}"#),
+        format!(r#"{{"type":"user","timestamp":"{t}","message":{{"content":[{{"type":"tool_result"}}]}}}}"#),
+        "not json at all".to_string(),
+    ]
+    .join("\n");
+    fs::write(&file, lines).unwrap();
+    let p = parse_claude(&file);
+    let kinds: Vec<&StepKind> = p.steps.iter().map(|s| &s.kind).collect();
+    let requests = kinds
+        .iter()
+        .filter(|k| matches!(k, StepKind::Request { .. }))
+        .count();
+    assert_eq!(requests, 1, "one reply split over two lines");
+    let prompts = kinds
+        .iter()
+        .filter(|k| matches!(k, StepKind::Prompt { .. }))
+        .count();
+    assert_eq!(prompts, 1, "commands and meta lines are not prompts");
+    assert!(kinds.contains(&&StepKind::Read {
+        id: "tu1".into(),
+        path: "/code/app/src/a.rs".into(),
+        range: Some((10, 20)),
+    }));
+    let label = kinds.iter().find_map(|k| match k {
+        StepKind::Command { label, .. } => Some(label.clone()),
+        _ => None,
+    });
+    assert_eq!(label.as_deref(), Some("npm test"), "no cd, no secrets");
+    let results: Vec<(u64, bool)> = kinds
+        .iter()
+        .filter_map(|k| match k {
+            StepKind::Result { chars, error, .. } => Some((*chars, error.is_some())),
+            _ => None,
+        })
+        .collect();
+    assert!(results.contains(&(10, false)));
+    assert!(results.iter().any(|r| r.1), "is_error with array content");
+    assert!(kinds.contains(&&StepKind::Compact));
+    assert!(p.steps.iter().all(|s| s.agent.is_none()));
+    assert_eq!(p.events.len(), 2, "events repeat per line; the scanner dedupes them");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn command_labels_drop_paths_and_secrets() {
+    use mycode_core::parse::command_label;
+    assert_eq!(command_label("npm test"), "npm test");
+    assert_eq!(command_label("cd app && cargo test -p core"), "cargo test");
+    assert_eq!(command_label("TOKEN=abc /usr/bin/git status"), "git status");
+    assert_eq!(command_label("curl https://x.example/?k=secret"), "curl");
+    assert_eq!(command_label("\"C:\\tools\\node.exe\" build.js"), "node.exe");
+    assert_eq!(command_label("mysql -pS3cret db"), "mysql");
+    assert_eq!(command_label("echo ghp_abcdefghijklmnop0123456789"), "echo");
+    assert_eq!(command_label("echo hunter2 | sudo -S ls"), "echo");
+    assert_eq!(command_label("ssh db01.prod.example"), "ssh");
+    assert_eq!(command_label("npm run build-all"), "npm run");
+    assert_eq!(command_label(""), "command");
+    assert_eq!(command_label("$(echo hi)"), "command");
+}
+
+#[test]
+fn error_and_prompt_hashes_ignore_numbers() {
+    use mycode_core::parse::{error_hash, prompt_hash};
+    assert_eq!(
+        error_hash("Error at line 42, id deadbeef01"),
+        error_hash("error at line 7, id 0badc0de99")
+    );
+    assert_ne!(error_hash("file not found"), error_hash("permission denied"));
+    assert_eq!(prompt_hash("Fix  test 3").0, prompt_hash("fix test 9").0);
+    assert_eq!(prompt_hash("one two three").1, 3);
+}
+
+#[test]
+fn steps_come_from_the_scan_cache_with_resumed_copies() {
+    let root = tmp("steps-scan");
+    let proj = root.join("projects").join("-code-app");
+    fs::create_dir_all(&proj).unwrap();
+    let mut lines = Vec::new();
+    for i in 0..12 {
+        lines.push(format!(
+            r#"{{"type":"assistant","sessionId":"s1","cwd":"/nowhere/app","timestamp":"{}","requestId":"r{i}","message":{{"id":"m{i}","model":"claude-opus-4-5","content":[],"usage":{{"input_tokens":1,"output_tokens":10,"cache_read_input_tokens":300000}}}}}}"#,
+            ago(7200 - i * 60)
+        ));
+    }
+    fs::write(proj.join("s1.jsonl"), lines.join("\n")).unwrap();
+    fs::write(proj.join("s2.jsonl"), lines.join("\n")).unwrap(); // a resumed copy
+    let srcs = discover(
+        false,
+        &[DirSetting {
+            path: root.to_string_lossy().into(),
+            label: None,
+        }],
+        &[],
+    );
+    let mut scanner = Scanner::default();
+    scanner.scan("mac", &srcs, &Resolver::new(&ProfileSettings::default(), &[]));
+    let files = scanner.steps(&srcs);
+    assert_eq!(files.len(), 2);
+    let pricing = mycode_core::pricing::Pricing::builtin();
+    let found = mycode_core::insights::compute(&files, &pricing, "mac", mycode_core::now());
+    let long: Vec<_> = found
+        .iter()
+        .filter(|i| i.kind == mycode_core::model::InsightKind::LongSession)
+        .collect();
+    assert_eq!(long.len(), 1);
+    assert_eq!(long[0].count, 1, "the copy adds context, not a second session");
+    assert!(found.iter().map(|i| i.share).sum::<f64>() <= 100.0);
+    let _ = fs::remove_dir_all(&root);
+}

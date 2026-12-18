@@ -1,4 +1,5 @@
 pub mod history;
+pub mod insights;
 pub mod limits;
 pub mod model;
 pub mod parse;
@@ -90,6 +91,27 @@ impl Scanner {
         self.cache
             .insert(path.clone(), (len, mtime, parsed.clone()));
         parsed
+    }
+
+    /// Parsed files for the insights, in the same order as `scan`, from the same cache: call it
+    /// right after `scan` and nothing is read twice. Steps are in memory only.
+    pub fn steps(&mut self, sources: &[Source]) -> Vec<insights::LogFile> {
+        let mut out = Vec::new();
+        for src in sources {
+            let root = src.root.to_string_lossy().to_string();
+            for f in src.files() {
+                let parse = self.parse(src, &f);
+                if parse.steps.is_empty() {
+                    continue;
+                }
+                out.push(insights::LogFile {
+                    tool: src.tool,
+                    root: root.clone(),
+                    parse,
+                });
+            }
+        }
+        out
     }
 
     pub fn scan(&mut self, machine: &str, sources: &[Source], resolver: &Resolver) -> Local {

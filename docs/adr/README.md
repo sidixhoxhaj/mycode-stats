@@ -27,3 +27,4 @@ Claude Code). Never edit an accepted ADR's decision; write a new one that supers
 | [0019](0019-session-in-a-private-file.md) | Keep the sync session in a private file, not the keychain | Accepted |
 | [0020](0020-local-history.md) | Keep a local history of this machine's usage | Accepted |
 | [0021](0021-macos-login-item.md) | Register the app itself as the macOS login item | Accepted |
+| [0022](0022-insights-from-fixed-rules.md) | Insights from fixed rules on local logs | Accepted |

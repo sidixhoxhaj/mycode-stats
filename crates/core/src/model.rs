@@ -133,6 +133,9 @@ pub struct Dataset {
     /// Rows shown from saved history because their logs are gone (ADR 0020).
     #[serde(default)]
     pub history_kept: u64,
+    /// Ways to use fewer tokens, from this machine's logs (ADR 0022). Never synced or saved.
+    #[serde(default)]
+    pub insights: Vec<Insight>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -151,4 +154,54 @@ pub struct SyncStatus {
     pub last_push: i64,
     pub pushed_rows: usize,
     pub error: Option<String>,
+}
+
+/// A habit that wastes tokens, found by a fixed rule (docs/INSIGHTS.md section 6).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[serde(rename_all = "kebab-case")]
+pub enum InsightKind {
+    BuildFiles,
+    RepeatedReads,
+    HugeOutput,
+    FailingCommand,
+    LoopWhileAway,
+    ModelSwitch,
+    BreakReturn,
+    AgentsOnBigModel,
+    TooManyAgents,
+    SmallEditsOnBigModel,
+    InstructionsLong,
+    RepeatedPrompt,
+    LongSession,
+}
+
+/// One row on the Insights page: one kind, tool and project.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Insight {
+    pub machine: String,
+    pub kind: InsightKind,
+    pub tool: Tool,
+    pub project: String,
+    /// 0–100, share of this machine's usage in the window. A share, not a cost (AGENTS.md rule 4).
+    pub share: f64,
+    /// How often it happened (runs, sessions, extra reads…).
+    pub count: u64,
+    /// A second number some texts need (lines in CLAUDE.md, agents in one session…).
+    pub amount: u64,
+    /// The big model family found, "Opus" or "Fable", for the texts that name it. Else empty.
+    #[serde(default)]
+    pub model: String,
+    /// Local only. Can name files, commands and agents. Never synced, never saved.
+    #[serde(default)]
+    pub cases: Vec<InsightCase>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct InsightCase {
+    pub label: String,
+    /// Number for the sub line (runs, reads, minutes away…).
+    pub count: u64,
+    pub tokens: u64,
+    /// Unix seconds, 0 if it doesn't apply.
+    pub at: i64,
 }

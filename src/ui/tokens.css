@@ -90,6 +90,7 @@
   --bad-zone-edge: #e5a39d;
   --bad-zone-title: #a1261e;
   --warn: #a15c00;
+  --good: var(--tint-green); /* savings, "less usage" */
   --sync-on: #32ade6;        /* the sync icon when sync is on */
 
   /* tinted icon circles and badges: background, ink */
