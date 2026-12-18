@@ -458,7 +458,9 @@ html[data-platform="windows"] .tray-actions button:hover { background: var(--hov
 }
 .ins-tile span { font-size: var(--text-small); color: var(--text-secondary); font-weight: 500; }
 .ins-tile b { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.ins-tile:hover:not(:disabled) { background: color-mix(in srgb, var(--surface-2), var(--text-primary) 4%); }
+.ins-tile { transition: background-color 0.12s ease; }
+.ins-tile[aria-pressed="false"]:hover:not(:disabled) { background: color-mix(in srgb, var(--surface-2), var(--text-primary) 8%); }
+.ins-tile[aria-pressed="true"]:hover { background: color-mix(in srgb, var(--accent), var(--text-primary) 10%); }
 .ins-tile[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
 .ins-tile[aria-pressed="true"] span { color: var(--accent-text); }
 .ins-tile:disabled { cursor: default; opacity: 0.55; }
@@ -471,7 +473,12 @@ html[data-platform="windows"] .tray-actions button:hover { background: var(--hov
   width: 100%; height: 52px; padding: 0 8px; border: none; border-radius: var(--radius-row);
   background: transparent; color: var(--text-primary); font: inherit; text-align: left; cursor: pointer;
 }
-.ins-row:hover { background: var(--hover); }
+.ins-row { transition: background-color 0.12s ease; }
+.ins-row:hover { background: color-mix(in srgb, var(--surface-1), var(--text-primary) 6%); }
+.ins-row:hover .ins-row-chev { color: var(--text-secondary); }
+/* The lines above and below a highlighted row step aside, so it reads as one rounded shape. */
+.ins-list li { transition: border-color 0.12s ease; }
+.ins-list li:has(.ins-row:hover), .ins-list li:has(.ins-row:hover) + li { border-top-color: transparent; }
 .ins-row-title { display: flex; flex-direction: column; min-width: 0; }
 .ins-row-title b, .ins-row-title span, .ins-row-fix { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ins-row-title b { font-weight: 600; }
