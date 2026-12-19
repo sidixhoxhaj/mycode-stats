@@ -78,6 +78,13 @@ export const ChevronLeftIcon = () => (
   </Svg>
 );
 
+export const InsightsIcon = () => (
+  <Svg>
+    <path d="M10 2.8a5 5 0 0 0-3 9c.6.5 1 1.2 1 2h4c0-.8.4-1.5 1-2a5 5 0 0 0-3-9Z" />
+    <path d="M8.2 16.2h3.6M8.8 18h2.4" />
+  </Svg>
+);
+
 export const ChevronRightIcon = () => (
   <Svg>
     <path d="M7.5 4.5 13 10l-5.5 5.5" />

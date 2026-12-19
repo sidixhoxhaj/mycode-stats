@@ -38,7 +38,8 @@ The app is offline-first. Everything works without Supabase; sync only adds othe
 | Module | Job |
 |---|---|
 | `sources.rs` | Finds Claude Code / Codex config folders (auto + manual), reads the logged-in email (`~/.claude.json` → `oauthAccount.emailAddress`; Codex `auth.json` → JWT `email`). |
-| `parse.rs` | Reads one JSONL file into `Event`s (token usage), `Call`s (tool calls) and session `Span`s. Formats in [LOG-FORMATS.md](LOG-FORMATS.md). |
+| `parse.rs` | Reads one JSONL file into `Event`s (token usage), `Call`s (tool calls), session `Span`s and, for the insights, ordered `Step`s from the last 31 days (sizes, hashes and names only; in memory). Formats in [LOG-FORMATS.md](LOG-FORMATS.md). |
+| `insights.rs` | Fixed rules over the steps that find habits that waste tokens, with the share of usage each took. Claims per request are capped at its cost. See [INSIGHTS.md](INSIGHTS.md) and [ADR 0022](adr/0022-insights-from-fixed-rules.md). |
 | `lib.rs` (`Scanner`) | Caches parsed files by (size, mtime). Per source: pass 1 builds session spans and assigns each session one account and profile; pass 2 dedupes events and sums them into hourly `Record`s. |
 | `profiles.rs` | Profile rules and the login timeline (`LoginEvent`). See [ADR 0008](adr/0008-profiles-and-login-tracking.md). |
 | `pricing.rs` | Prices per token from the LiteLLM list (cached 24 h), built-in fallback, family fallback for unknown models. |
@@ -72,6 +73,7 @@ The app is offline-first. Everything works without Supabase; sync only adds othe
 - `api.ts`: Tauri `invoke` wrapper; falls back to `public/demo.json` in a plain browser.
 - `stats.ts`: all filtering and aggregation (totals, daily series, week×hour grid, calendar, group-by,
   top sessions, tool calls). Components only render.
+- `insights.ts`: Insights texts, groups, and the weekly pace and unusual-day maths for `views/Insights.tsx`.
 - `components/Charts.tsx`: stacked daily bars, heatmaps, calendar, ranked bar lists. Plain SVG/CSS with
   a shared hover tooltip. Colors are CSS variables with separate light and dark values.
 
@@ -87,7 +89,11 @@ token counts (`input` = fresh input, `output`, `cache_read`, `cache_write_5m`, `
 start, end, tool-call counts by name.
 
 **Dataset**: what the UI gets: records, sessions, sources found, machines, sync status, profile names,
-pricing source, estimated/unpriced models, `tracking_since`.
+pricing source, estimated/unpriced models, `tracking_since`, and `insights`.
+
+**Insight**: one row per (kind, tool, project) on this machine: `share` (0–100 % of this machine's usage
+in the last 30 days), `count`, `amount`, `model`, and `cases` (files, commands or agents, for the popup).
+Computed on each load from the logs; never saved or synced.
 
 Hourly aggregation keeps the data small (thousands of rows per year, not millions) while still allowing
 hour-of-day charts in any time zone with whole-hour offsets. See [ADR 0004](adr/0004-hourly-aggregation.md).
@@ -96,7 +102,7 @@ hour-of-day charts in any time zone with whole-hour offsets. See [ADR 0004](adr/
 
 1. Track logins (record any account switch).
 2. Discover sources; scan files (only changed files are re-parsed).
-3. Load the price list if stale.
+3. Load the price list if stale. Compute the insights from the cached parsed files (`Scanner::steps`).
 4. If sync is on: refresh the session if it expires within 60 s; on desktop, push rows whose hash changed
    since the last push and upsert this machine; pull other machines' rows with `updated_at` newer than the last pull;
    save the cache.

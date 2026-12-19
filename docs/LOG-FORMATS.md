@@ -37,6 +37,36 @@ Every line with `timestamp` + `sessionId` (also `user` lines) extends the sessio
 - **`isSidechain: true`** = subagent work. Kept, flagged as `subagent`.
 - `input_tokens` is fresh input only; cache reads are separate.
 
+### Fields used by the insights (ADR 0022)
+
+> **Not yet confirmed against real logs** (INSIGHTS.md section 3, phase 0). These come from public
+> descriptions of the format. Every field is optional to the parser: a missing or odd field skips the step.
+
+```json
+{"type":"assistant","isSidechain":false,"message":{"content":[
+  {"type":"tool_use","id":"toolu_2","name":"Read","input":{"file_path":"/code/app/src/a.rs","offset":10,"limit":20}},
+  {"type":"tool_use","id":"toolu_3","name":"Bash","input":{"command":"npm test"}},
+  {"type":"tool_use","id":"toolu_4","name":"Task","input":{"subagent_type":"Explore"}}]}}
+{"type":"user","toolUseResult":"…object, array or string…","message":{"content":[
+  {"type":"tool_result","tool_use_id":"toolu_3","is_error":true,"content":"…string or [{type:text,text}]…"}]}}
+{"type":"system","subtype":"compact_boundary"}
+{"type":"user","isCompactSummary":true,"message":{"content":"…"}}
+```
+
+- **Tool inputs:** `Read` (`file_path`, `offset`, `limit`), `Edit` (`old_string`, `new_string`),
+  `MultiEdit` (`edits[]`), `Write` (`content`), `NotebookEdit` (`notebook_path`, `new_source`), `Bash`
+  (`command`), `Task`/`Agent` (`subagent_type`). Only paths, line counts and a command *label* are kept.
+- **Tool results:** `content` is a string or an array of blocks. Only its length is kept, plus a hash of
+  the normalized error text when `is_error`. `toolUseResult` is not used: its shape varies.
+- **Subagents:** lines with `isSidechain: true` (older, inline), or files in
+  `projects/<slug>/<session>/subagents/agent-<id>.jsonl` with `agentId` on each line. The agent type comes
+  from a sidecar `agent-<id>.meta.json` → `agentType` when present.
+- **Prompts:** a `user` line with text content, no `tool_result`, not `isMeta`, not a sidechain, and not
+  starting with `<` (`<command-name>`, `<local-command-stdout>`, reminders). Only a hash and word count
+  are kept. How `/loop` marks its prompts is still unknown.
+- **Compaction:** `system` / `compact_boundary`, or `isCompactSummary: true`. Without one, a context
+  drop of more than half counts as one.
+
 ## Codex
 
 **Where:** `<home>/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl` and `<home>/archived_sessions/`.
@@ -69,6 +99,11 @@ Every line is `{"timestamp", "type", "payload"}`. Types used:
 - Model comes from the latest `turn_context`; it can change mid-session.
 - Tool calls: `response_item` with `function_call`, `custom_tool_call` or `local_shell_call`.
 - Files from before about v0.30 have a different first line and no token counts. They are ignored.
+- **For the insights** (not yet confirmed against real logs): `function_call.arguments` is a JSON
+  string; shell calls carry `command` as an array (`["bash","-lc","npm test"]`) or a string.
+  `function_call_output.output` is a string, sometimes JSON with `output` and `metadata.exit_code`
+  (non-zero = failed). Prompts come from `event_msg` / `user_message` → `message`; compaction from a
+  `compacted` line. Only the rules marked *both* in INSIGHTS.md use Codex.
 
 ## Claude Code plan limits (status line snapshot)
 

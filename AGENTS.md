@@ -23,6 +23,7 @@ crates/core/          Rust library, no UI. Parsing, aggregation, pricing, profil
   src/parse.rs          Log parsers (one per tool)
   src/lib.rs            Scanner: files → hourly Records + Sessions
   src/history.rs        Saved history: keeps usage after the tools delete old logs
+  src/insights.rs       Insights: fixed rules over parsed steps (docs/INSIGHTS.md, ADR 0022)
   src/sources.rs        Finds config folders, reads the logged-in email
   src/profiles.rs       Profile rules, login timeline
   src/limits.rs         Plan limits (5-hour, weekly), Claude Code status line hook
@@ -33,10 +34,11 @@ crates/core/          Rust library, no UI. Parsing, aggregation, pricing, profil
 src-tauri/src/lib.rs  App shell: commands, settings, sync session, login tracker, tray, updates
 src/                  React UI (no chart library)
   stats.ts              All filtering/aggregation for the UI
+  insights.ts           Insights texts, groups, weekly pace and unusual-day maths
   ui/                   Shared UI kit (ADR 0013): tokens.css (brand, semantic, per-platform skins),
                         platform.ts, atoms/ (Button, Switch…), molecules/ (Card, Stat, Dialog…), ui.css
   components/           Organisms: Sidebar, Screen (page header + scroll), Filters, Charts.tsx (SVG)
-  views/                Screens: Overview, Usage (Activity), Projects, Settings, Onboarding
+  views/                Screens: Overview, Usage (Activity), Projects, Insights, Settings, Onboarding
 supabase/migrations/  Database schema (tables prefixed mycode_)
 scripts/              Demo log generator, icon builder, release manifest (signature check)
 ```

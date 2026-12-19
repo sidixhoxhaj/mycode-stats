@@ -59,7 +59,12 @@ The only other network request is a download of the public LiteLLM price list
   holds the same counts sync sends, never content; Settings → History → Clear deletes it.
 - **Reading logs:** the app only reads. It never writes to `~/.claude` or `~/.codex`. From their login
   files it takes only the email (for Codex, decoded from the ID token in `auth.json`); tokens are never
-  stored or sent.
+  stored or sent. For the Insights page it also looks at tool inputs and results in memory, and keeps
+  only sizes, hashes, and the names of files, commands (two plain words at most, e.g. `npm test`) and
+  agents. These stay in memory: they are never saved, synced or logged (ADR 0022).
+- **Project instructions:** the app reads `CLAUDE.md` (Claude Code) or `AGENTS.md` (Codex) in a project
+  folder, and files they import with `@` inside that folder, only to count lines and characters per
+  heading. It never changes them.
 - **Delete:** Settings → *Delete this machine's synced data* removes that machine's rows. Deleting the
   Supabase user removes all its rows (`on delete cascade`).
 - **Webview:** strict CSP; the UI cannot make network requests. All HTTP goes through the Rust core.

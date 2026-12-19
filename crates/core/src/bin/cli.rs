@@ -2,7 +2,8 @@
 
 use mycode_core::profiles::ProfileSettings;
 use mycode_core::{
-    apply_pricing, machine_name, model::*, os_name, pricing::Pricing, sources, Resolver, Scanner,
+    apply_pricing, insights, machine_name, model::*, os_name, pricing::Pricing, sources, Resolver,
+    Scanner,
 };
 use std::collections::HashMap;
 
@@ -55,13 +56,25 @@ fn main() {
     let machine = machine_name();
     let srcs = sources::discover(!no_auto, &extra, &extra_codex);
     let profiles = ProfileSettings::default();
-    let mut local = Scanner::default().scan(&machine, &srcs, &Resolver::new(&profiles, &[]));
+    let mut scanner = Scanner::default();
+    let mut local = scanner.scan(&machine, &srcs, &Resolver::new(&profiles, &[]));
     let pricing = if offline {
         Pricing::builtin()
     } else {
         Pricing::load(None)
     };
     let (est, unk) = apply_pricing(&mut local.records, &pricing);
+    // Insights reuse the scanner's file cache; timed, as the target is under a second.
+    let started = std::time::Instant::now();
+    let files = scanner.steps(&srcs);
+    let mut found = insights::compute(&files, &pricing, &machine, mycode_core::now());
+    // Cases name local files and commands: only with --cases, so a JSON dump doesn't carry them.
+    if !args.iter().any(|a| a == "--cases") {
+        for i in &mut found {
+            i.cases.clear();
+        }
+    }
+    let took = started.elapsed();
 
     if json {
         let ds = Dataset {
@@ -83,6 +96,7 @@ fn main() {
             profiles: profiles.profiles.clone(),
             tracking_since: 0,
             limits: local.limits,
+            insights: found,
             ..Default::default()
         };
         println!("{}", serde_json::to_string(&ds).unwrap());
@@ -109,6 +123,27 @@ fn main() {
     top("By profile", &local.records, |r| r.profile.clone());
     top("By model", &local.records, |r| r.model.clone());
     top("By project", &local.records, |r| r.project.clone());
+    println!(
+        "\nInsights, last {} days ({} files, {} ms)",
+        insights::WINDOW_DAYS,
+        files.len(),
+        took.as_millis()
+    );
+    if found.is_empty() {
+        println!("  nothing found");
+    }
+    for i in &found {
+        println!(
+            "  {:>5.1}%  {:<22} {:<20} {:<16} n={:<5} a={:<6} {}",
+            i.share,
+            format!("{:?}", i.kind),
+            format!("{:?}", i.tool),
+            i.project,
+            i.count,
+            i.amount,
+            i.model
+        );
+    }
     if !est.is_empty() {
         println!("\nEstimated prices for: {}", est.join(", "));
     }

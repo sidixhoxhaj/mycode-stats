@@ -9,6 +9,7 @@ import { rangeLabel } from "./components/Filters";
 import { Overview } from "./views/Overview";
 import { Projects } from "./views/Projects";
 import { Usage } from "./views/Usage";
+import { Insights } from "./views/Insights";
 import { SettingsView } from "./views/Settings";
 import { Onboarding, needsOnboarding } from "./views/Onboarding";
 import { UpdateBanner } from "./components/UpdateBanner";
@@ -206,6 +207,7 @@ export default function App() {
           )}
           {view === "usage" && <Usage data={data} records={records} sessions={sessions} f={f} set={set} options={options} />}
           {view === "projects" && <Projects records={records} f={f} set={set} options={options} />}
+          {view === "insights" && <Insights data={data} records={records} />}
           {view === "settings" && (
             <SettingsView
               data={data}

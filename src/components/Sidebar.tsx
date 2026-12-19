@@ -1,13 +1,14 @@
 import type { ReactNode } from "react";
 import { platform } from "../ui";
-import { LaptopIcon, MenuIcon, OverviewIcon, ProjectsIcon, RefreshIcon, SettingsIcon, SidebarIcon, UsageIcon } from "./Icons";
+import { InsightsIcon, LaptopIcon, MenuIcon, OverviewIcon, ProjectsIcon, RefreshIcon, SettingsIcon, SidebarIcon, UsageIcon } from "./Icons";
 
-export type ViewId = "overview" | "usage" | "projects" | "settings";
+export type ViewId = "overview" | "usage" | "projects" | "insights" | "settings";
 
 export const VIEWS: { id: ViewId; label: string; sub: string; icon: () => ReactNode }[] = [
   { id: "overview", label: "Overview", sub: "", icon: OverviewIcon },
   { id: "usage", label: "Activity", sub: "When and how", icon: UsageIcon },
   { id: "projects", label: "Projects", sub: "Tokens by project", icon: ProjectsIcon },
+  { id: "insights", label: "Insights", sub: "Ways to use less", icon: InsightsIcon },
   { id: "settings", label: "Settings", sub: "Sources, devices, sync", icon: SettingsIcon },
 ];
 

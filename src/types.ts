@@ -80,6 +80,38 @@ export interface Dataset {
   history_since?: number;
   /** Rows shown from saved history because their logs are gone (ADR 0020). */
   history_kept?: number;
+  /** Ways to use fewer tokens, from this machine's logs (ADR 0022). Missing in old caches. */
+  insights?: Insight[];
+}
+
+export type InsightKind =
+  | "build-files" | "repeated-reads" | "huge-output" | "failing-command" | "loop-while-away"
+  | "model-switch" | "break-return" | "agents-on-big-model" | "too-many-agents"
+  | "small-edits-on-big-model" | "instructions-long" | "repeated-prompt" | "long-session";
+
+export interface Insight {
+  machine: string;
+  kind: InsightKind;
+  tool: Tool;
+  project: string;
+  /** 0-100, share of this machine's usage in the last 30 days. */
+  share: number;
+  /** How often it happened (runs, sessions, extra reads…). */
+  count: number;
+  /** A second number some texts need (lines in CLAUDE.md, agents in one session…). */
+  amount: number;
+  /** "Opus" or "Fable" for the texts that name the model, else "". */
+  model?: string;
+  /** Local only: can name files, commands and agents. */
+  cases: InsightCase[];
+}
+
+export interface InsightCase {
+  label: string;
+  count: number;
+  tokens: number;
+  /** Unix seconds, 0 if it doesn't apply. */
+  at: number;
 }
 
 /** "session" is the 5-hour limit, "week" the weekly limit. */
