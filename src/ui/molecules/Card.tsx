@@ -1,7 +1,10 @@
-import type { ReactNode } from "react";
+import type { FormEventHandler, HTMLAttributes, ReactNode } from "react";
 
-/** White panel with a title, an optional line under it, and actions on the right. */
-export function Card({ title, sub, actions, children, className = "", label }: {
+/**
+ * White panel with a title, an optional line under it, and actions on the right. Every card in the
+ * app is this component; `as` picks the element when a card is a form, a list or a radio group.
+ */
+export function Card({ title, sub, actions, children, className = "", label, as: Tag = "section", plain = false, ...rest }: {
   title?: ReactNode;
   sub?: ReactNode;
   actions?: ReactNode;
@@ -9,9 +12,13 @@ export function Card({ title, sub, actions, children, className = "", label }: {
   className?: string;
   /** Accessible name when the card has no visible title. */
   label?: string;
-}) {
+  as?: "section" | "div" | "ul" | "form";
+  /** Title without the header band: for big charts and summaries that lead a page. */
+  plain?: boolean;
+  onSubmit?: FormEventHandler<HTMLFormElement>;
+} & Omit<HTMLAttributes<HTMLElement>, "title" | "className" | "children" | "onSubmit">) {
   return (
-    <section className={`ui-card ${className}`} aria-label={label}>
+    <Tag className={`ui-card${plain ? " ui-card--plain" : ""} ${className}`.trim()} aria-label={label} {...(rest as HTMLAttributes<HTMLElement>)}>
       {(title || actions) && (
         <div className="ui-card-head">
           <div>
@@ -22,6 +29,6 @@ export function Card({ title, sub, actions, children, className = "", label }: {
         </div>
       )}
       {children}
-    </section>
+    </Tag>
   );
 }

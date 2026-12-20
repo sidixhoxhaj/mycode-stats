@@ -67,6 +67,33 @@ Every line with `timestamp` + `sessionId` (also `user` lines) extends the sessio
 - **Compaction:** `system` / `compact_boundary`, or `isCompactSummary: true`. Without one, a context
   drop of more than half counts as one.
 
+### Fields used for session features (ADR 0023)
+
+Checked against real logs (Claude Code 2.1.306–2.1.348). Only names and counts are kept.
+
+```json
+{"type":"assistant","uuid":"…","gitBranch":"main","effort":"medium","message":{"usage":{"speed":"standard"},"content":[
+  {"type":"tool_use","id":"t1","name":"Skill","input":{"skill":"check"}},
+  {"type":"tool_use","id":"t2","name":"Agent","input":{"subagent_type":"ios-dev"}},
+  {"type":"tool_use","id":"t3","name":"mcp__claude_ai_Supabase__execute_sql","input":{}}]}}
+{"type":"user","uuid":"…","message":{"content":"<command-name>/model</command-name><command-args>…</command-args>"}}
+{"type":"user","uuid":"…","isMeta":true,"isSidechain":true,"message":{"content":[{"type":"text","text":"<command-name>ios-hig</command-name><skill-format>true</skill-format>…"}]}}
+{"type":"system","subtype":"stop_hook_summary","uuid":"…","hookCount":2,"hookErrors":[],"failedHookErrorIndexes":[]}
+{"type":"attachment","uuid":"…","attachment":{"type":"hook_success","hookEvent":"PostToolUse","exitCode":0}}
+```
+
+- **Typed commands** are user lines that start with a `<command-…>` tag, name the command with a `/`,
+  and are not `isMeta` or in a subagent (a tag pasted mid-prompt is ignored). A hidden
+  (`isMeta`) one with `<skill-format>` is a **skill loaded into a subagent**: most `<command-name>` lines
+  are these, so counting them as commands would be wrong.
+- **Hooks:** Stop hooks come from `stop_hook_summary` (`hookCount`; failures = the longer of `hookErrors`
+  and `failedHookErrorIndexes`). The `hook_success` with `hookEvent: Stop` repeats one of them and is
+  skipped. Other events count one run per `hook_success` or `hook_*error*`/`hook_cancelled` attachment;
+  `hook_additional_context` and `hook_system_message` belong to a run already counted. Tool hooks appear
+  only when they leave output, so runs are a lower bound.
+- **Effort / speed / branch** are per request: counted once per `message.id:requestId`. `speed` is stored
+  only when it isn't `standard`.
+
 ## Codex
 
 **Where:** `<home>/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl` and `<home>/archived_sessions/`.

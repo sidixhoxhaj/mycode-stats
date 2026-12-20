@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import type { UsageRecord } from "../types";
-import { ALL, type Filters, applyFilters, breakdown, daily, fmtAgo, fmtTokens, rangeStart } from "../stats";
+import type { Session, UsageRecord } from "../types";
+import { ALL, type Filters, applyFilters, breakdown, daily, featureUse, fmtAgo, fmtModel, fmtTokens, rangeStart } from "../stats";
 import { DailyBars } from "../components/Charts";
+import { Uses } from "../components/Uses";
 import { Screen } from "../components/Screen";
 import { ChevronLeftIcon, ChevronRightIcon } from "../components/Icons";
 import { DevicePicker } from "../components/Filters";
@@ -12,8 +13,9 @@ const NO_FOLDER = "(no folder)";
 const projectOf = (r: UsageRecord) => r.project || NO_FOLDER;
 
 /** Projects: all time, so a project's total is its whole history. */
-export function Projects({ records, f, set, options }: {
+export function Projects({ records, sessions, f, set, options }: {
   records: UsageRecord[];
+  sessions: Session[];
   f: Filters;
   set: (p: Partial<Filters>) => void;
   options: FilterOptions;
@@ -33,7 +35,7 @@ export function Projects({ records, f, set, options }: {
         sub={detail ? `Last used ${fmtAgo(detail.last + 3600)} · all time` : "All time"}
         leading={<IconButton label="Back to Projects" onClick={() => setOpen(null)}><ChevronLeftIcon /></IconButton>}
       >
-        <ProjectDetail name={open} records={records} view={view} f={pf} total={rows.reduce((a, r) => a + r.tokens, 0)} />
+        <ProjectDetail name={open} records={records} sessions={sessions} view={view} f={pf} total={rows.reduce((a, r) => a + r.tokens, 0)} />
       </Screen>
     );
   }
@@ -67,9 +69,10 @@ export function Projects({ records, f, set, options }: {
   );
 }
 
-function ProjectDetail({ name, records, view, f, total }: {
+function ProjectDetail({ name, records, sessions, view, f, total }: {
   name: string;
   records: UsageRecord[];
+  sessions: Session[];
   view: UsageRecord[];
   f: Filters;
   total: number;
@@ -80,6 +83,7 @@ function ProjectDetail({ name, records, view, f, total }: {
   const row = useMemo(() => breakdown(mine, () => name)[0], [mine, name]);
   const devices = useMemo(() => breakdown(mine, (r) => r.machine), [mine]);
   const accounts = useMemo(() => breakdown(mine, (r) => `${r.profile} · ${r.account}`), [mine]);
+  const uses = useMemo(() => featureUse(mine, sessions), [mine, sessions]);
   if (!row) return <p className="ui-empty">No usage for this project yet.</p>;
 
   const peak = Math.max(0, ...days.map((d) => d.claude + d.codex));
@@ -88,7 +92,7 @@ function ProjectDetail({ name, records, view, f, total }: {
     { label: "Sessions", value: row.sessions.toLocaleString() },
     { label: "Tokens per session", value: fmtTokens(row.tokens / Math.max(1, row.sessions)) },
     { label: "Active days", value: `${row.activeDays} of ${dayCount}` },
-    { label: "Main model", value: row.model },
+    { label: "Main model", value: fmtModel(row.model) },
   ];
 
   return (
@@ -105,7 +109,7 @@ function ProjectDetail({ name, records, view, f, total }: {
         </div>
       </Card>
 
-      <Card title="Tokens per day" actions={<span>Busiest day {fmtTokens(peak)}</span>}>
+      <Card plain title="Tokens per day" actions={<span>Busiest day {fmtTokens(peak)}</span>}>
         <DailyBars data={days} metric="tokens" showClaude={row.claude > 0} showCodex={row.codex > 0} />
         {row.claude > 0 && row.codex > 0 && (
           <Legend items={[{ label: "Claude Code", color: "var(--series-claude)" }, { label: "Codex", color: "var(--series-codex)" }]} />
@@ -116,14 +120,15 @@ function ProjectDetail({ name, records, view, f, total }: {
         {facts.map((x) => <Stat key={x.label} label={x.label} value={x.value} />)}
       </div>
 
-      <div className="grid-2">
-        <Card title="Devices">
+      <section aria-label="Devices, accounts and what this project uses" className="grid-3">
+        <Card title="Devices" sub="Tokens per device">
           {devices.map((d) => <div key={d.key} className="kv"><span>{d.key}</span><span>{fmtTokens(d.tokens)}</span></div>)}
         </Card>
-        <Card title="Accounts">
+        <Card title="Accounts" sub="Tokens per profile and account">
           {accounts.map((d) => <div key={d.key} className="kv"><span>{d.key}</span><span>{fmtTokens(d.tokens)}</span></div>)}
         </Card>
-      </div>
+        <Uses uses={uses} label="What this project uses" bare />
+      </section>
     </>
   );
 }

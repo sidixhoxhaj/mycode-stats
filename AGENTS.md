@@ -20,7 +20,7 @@ Read before larger changes:
 
 ```
 crates/core/          Rust library, no UI. Parsing, aggregation, pricing, profiles, Supabase client, CLI.
-  src/parse.rs          Log parsers (one per tool)
+  src/parse.rs          Log parsers (one per tool), incl. session features (ADR 0023)
   src/lib.rs            Scanner: files → hourly Records + Sessions
   src/history.rs        Saved history: keeps usage after the tools delete old logs
   src/insights.rs       Insights: fixed rules over parsed steps (docs/INSIGHTS.md, ADR 0022)
@@ -100,3 +100,16 @@ Before finishing any change, run `cargo test -p mycode-core` and `npm run build`
 
 If a change alters architecture, storage, privacy or a dependency, add an ADR: copy
 `docs/adr/0000-template.md` to the next number and link it from `docs/adr/README.md`.
+
+## Releasing a version
+
+Ask the maintainer before bumping, merging or tagging. Then, in this order:
+
+1. Bump `version` on the PR branch in `package.json`, `src-tauri/tauri.conf.json`,
+   `src-tauri/Cargo.toml` and `crates/core/Cargo.toml` (lockfiles follow), run the checks, push.
+2. If the PR is a draft, mark it ready for review.
+3. Squash-merge the PR into `main`, so `main` has one commit per PR.
+4. Tag the squashed commit on `main` (`vX.Y.Z`, matching the version) and push the tag. That starts
+   the Release workflow.
+
+Never tag or release from a feature branch: every version tag points to a commit on `main`.

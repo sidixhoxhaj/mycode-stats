@@ -13,9 +13,11 @@ use std::time::{Duration, Instant};
 const API: &str = "https://api.supabase.com/v1";
 
 /// The schema, safe to run more than once: it also brings older projects up to date.
-pub const SCHEMA_SQL: [&str; 2] = [
+pub const SCHEMA_SQL: [&str; 4] = [
     include_str!("../../../supabase/migrations/0001_init.sql"),
     include_str!("../../../supabase/migrations/0002_limits_and_settings.sql"),
+    include_str!("../../../supabase/migrations/0003_session_features.sql"),
+    include_str!("../../../supabase/migrations/0004_limit_resets.sql"),
 ];
 
 #[derive(Serialize, Clone, Debug)]

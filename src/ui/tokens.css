@@ -47,6 +47,9 @@
   --content-bg: #f5f5f7;
   --surface-1: #ffffff;   /* cards */
   --surface-2: #f5f5f7;   /* sunken tiles inside a card */
+  /* card header band: a step from the card toward the text, so it follows light/dark and each
+     platform's card color; text on it keeps its contrast */
+  --card-head-bg: color-mix(in srgb, var(--surface-1), var(--text-primary) 4%);
   --group-bg: var(--surface-1);
   --glass: rgba(245, 245, 247, 0.72);
   --glass-strong: rgba(255, 255, 255, 0.86);
@@ -79,6 +82,7 @@
   --series-claude: var(--blue-700);
   --series-codex: var(--blue-300);
   --bar: var(--blue-700);
+  --bar-text: #ffffff;        /* label inside a bar: 5.4:1 on --bar */
   --seq-0: var(--blue-100); --seq-1: var(--blue-200); --seq-2: var(--blue-300); --seq-3: var(--blue-400);
   --seq-4: var(--blue-500); --seq-5: var(--blue-800); --seq-6: var(--blue-900);
 
@@ -143,6 +147,7 @@
     --series-claude: var(--blue-400);
     --series-codex: var(--blue-200);
     --bar: var(--blue-400);
+    --bar-text: #00224d;      /* about 5:1 on --bar; white would be 3.3:1 */
     --seq-0: var(--blue-900); --seq-1: var(--blue-800); --seq-2: var(--blue-600); --seq-3: var(--blue-400);
     --seq-4: var(--blue-300); --seq-5: var(--blue-200); --seq-6: var(--blue-100);
     --bad: #ff8a80;

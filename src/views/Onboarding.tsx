@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../api";
 import type { Dataset, LimitHook, RuleKind, Settings as S, Tool } from "../types";
 import { tildePath, toolName } from "../stats";
-import { Button, ListRow, Switch, ToolTile, platform } from "../ui";
+import { Button, Card, ListRow, Switch, ToolTile, platform } from "../ui";
 import { SupabaseConnect } from "../components/SupabaseConnect";
 import { orderedProfiles, ProfileRule, useProfileEditor } from "../components/ProfileEditor";
 import {
@@ -161,11 +161,11 @@ export function Onboarding({ data, loading, onLoad, onDone }: {
             <p className="onb-lead">See how much you use Claude Code and Codex, what it would cost on the API, and where the tokens go.</p>
             <div className="onb-features">
               {FEATURES.map((f) => (
-                <div key={f.title} className="ui-card onb-feature">
+                <Card as="div" key={f.title} className="onb-feature">
                   <Badge tint={f.tint}>{f.icon}</Badge>
                   <b>{f.title}</b>
                   <span>{f.text}</span>
-                </div>
+                </Card>
               ))}
             </div>
           </>
@@ -175,11 +175,11 @@ export function Onboarding({ data, loading, onLoad, onDone }: {
           <>
             <h1>Sync between devices</h1>
             <p className="onb-lead">Optional. Turn it on to see usage from all your computers in one place.</p>
-            <div className="ui-card onb-card">
+            <Card as="div" className="onb-card">
               <Item icon={<Badge tint="blue"><CloudIcon /></Badge>} title="Sync this device" sub="Every device you set up with the same details shows up here">
                 <Switch label="Sync this device" checked={s.sync_enabled} onChange={(v) => setS({ ...s, sync_enabled: v })} />
               </Item>
-            </div>
+            </Card>
             {s.sync_enabled && (
               <SupabaseConnect
                 onConnected={async () => { setS(await api.getSettings()); setConnected(true); }}
@@ -193,16 +193,16 @@ export function Onboarding({ data, loading, onLoad, onDone }: {
           <>
             <h1>This device</h1>
             <p className="onb-lead">Give it a name, and decide how to split your usage.</p>
-            <div className="ui-card onb-card onb-form">
+            <Card as="div" className="onb-card onb-form">
               <label>Name<input className="ui-field" value={s.machine_name} onChange={(e) => setS({ ...s, machine_name: e.target.value })} /></label>
-            </div>
+            </Card>
             <p className="ui-hint">Shown next to its usage on your other devices.</p>
             <h2>Profiles</h2>
             <p className="ui-hint onb-sub">
               Profiles split usage into groups, like work and personal. Each rule looks at the account a session ran under.
               Anything no rule matches goes to {s.profiles.default_profile}.
             </p>
-            <div className="ui-card onb-card">
+            <Card as="div" className="onb-card">
               <div className="ui-rows">
                 {orderedProfiles(s.profiles).map((p, n) => (
                   <ListRow
@@ -218,7 +218,7 @@ export function Onboarding({ data, loading, onLoad, onDone }: {
               <div className="card-foot">
                 <Button variant="plain" onClick={() => editor.open(null)} aria-haspopup="dialog">Add Profile…</Button>
               </div>
-            </div>
+            </Card>
             {editor.dialog}
             <div className="onb-examples">
               <span>Examples:</span>
@@ -239,7 +239,7 @@ export function Onboarding({ data, loading, onLoad, onDone }: {
               {tools.map((t) => {
                 const list = found(t);
                 return (
-                  <div key={t} className={`ui-card onb-tool${list.length ? " on" : ""}`}>
+                  <Card as="div" key={t} className={`onb-tool${list.length ? " on" : ""}`}>
                     <span className="onb-tool-head">
                       <ToolTile tool={t} />
                       <span className="ui-row-text"><span>{toolName(t)}</span><span>{t === "claude-code" ? "Anthropic" : "OpenAI"}</span></span>
@@ -252,7 +252,7 @@ export function Onboarding({ data, loading, onLoad, onDone }: {
                         <li className="none">{loading ? "Looking…" : "Not found on this computer"}</li>
                       )}
                     </ul>
-                  </div>
+                  </Card>
                 );
               })}
             </div>
@@ -265,16 +265,16 @@ export function Onboarding({ data, loading, onLoad, onDone }: {
             <h1>What MyCode Stats can access</h1>
             <p className="onb-lead">Everything it touches, and why. Change these any time in Settings.</p>
             <h2>Always</h2>
-            <div className="ui-card onb-card">
+            <Card as="div" className="onb-card">
               <Item icon={<Badge tint="purple"><FolderIcon /></Badge>} title={`Your ${tools.map(toolName).join(" and ")} history`} sub={`Reads ${tools.map((t) => (t === "claude-code" ? "~/.claude" : "~/.codex")).join(" and ")} to count tokens. It never changes them.`}>
                 <span className="onb-tag">Read only</span>
               </Item>
               <Item icon={<Badge tint="green"><GlobeIcon /></Badge>} title="Model prices" sub="Downloads the public LiteLLM price list to work out costs. Nothing about you is sent.">
                 <span className="onb-tag">Internet</span>
               </Item>
-            </div>
+            </Card>
             <h2>Your choice</h2>
-            <div className="ui-card onb-card">
+            <Card as="div" className="onb-card">
               {hooks.length > 0 && (
                 <Item icon={<Badge tint="yellow"><GaugeIcon /></Badge>} title="Claude plan limits" sub="Adds a status line to Claude Code's settings, so your 5-hour and weekly limits show here. Your own status line keeps working.">
                   <Switch label="Claude plan limits" checked={hookOn} onChange={(on) => toggle(async () => setHooks(await api.setClaudeLimitHooks(on)))} />
@@ -283,7 +283,7 @@ export function Onboarding({ data, loading, onLoad, onDone }: {
               <Item icon={<Badge tint="accent"><PowerIcon /></Badge>} title="Open at login" sub="Adds MyCode Stats to Login Items, so it keeps counting from the menu bar.">
                 <Switch label="Open at login" checked={autostart} onChange={(on) => toggle(async () => { await api.setAutostart(on); setAutostart(on); })} />
               </Item>
-            </div>
+            </Card>
             <p className="onb-note"><ShieldIcon />Prompts, code and file contents are never stored or sent.</p>
           </>
         )}

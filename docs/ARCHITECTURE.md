@@ -86,7 +86,8 @@ token counts (`input` = fresh input, `output`, `cache_read`, `cache_write_5m`, `
 `reasoning` (informational, already in output)), `requests`, and `cost` (filled in at load time).
 
 **Session**: machine, tool, account, profile, project, `project_path` (local only, never synced),
-start, end, tool-call counts by name.
+start, end, tool-call counts by name, main `git_branch`, and `features`: counts of skills, typed
+commands, subagents, MCP servers, hooks, effort and speed (ADR 0023).
 
 **Dataset**: what the UI gets: records, sessions, sources found, machines, sync status, profile names,
 pricing source, estimated/unpriced models, `tracking_since`, and `insights`.

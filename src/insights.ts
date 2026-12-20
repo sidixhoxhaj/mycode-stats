@@ -1,7 +1,8 @@
 // Insights page: groups, texts, and the weekly pace and unusual-day maths (docs/INSIGHTS.md).
 // Rust sends only kinds and numbers; all wording lives here.
 import type { Insight, InsightCase, InsightKind, LimitWindow, UsageRecord } from "./types";
-import { ALL, LIMIT_SECONDS, type Filters, dayKey, dayStart, fmtDate, fmtTokens, limitGroups, tokensOf } from "./stats";
+import { ALL, type Filters, dayKey, dayStart, fmtDate, fmtTokens, limitGroups, tokensOf } from "./stats";
+import { dateText, timeText } from "./locale";
 
 export interface InsightStep {
   text: string;
@@ -207,7 +208,7 @@ export function buildFileSteps(cases: InsightCase[]): InsightStep[] {
   return rules.map((r, k) => ({ text: k === 0 ? "Add to “deny” in .claude/settings.json" : "And this one", copy: r }));
 }
 
-const day = (ts: number) => new Date(ts * 1000).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+const day = (ts: number) => dateText(new Date(ts * 1000), { weekday: "short", month: "short", day: "numeric" });
 const plural = (n: number, one: string, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
 
 /** Left and sub line of one case in the popup. */
@@ -257,9 +258,9 @@ export interface PaceView {
   pace: number;
 }
 
-const weekday = (ts: number) => new Date(ts * 1000).toLocaleDateString(undefined, { weekday: "short" });
+const weekday = (ts: number) => dateText(new Date(ts * 1000), { weekday: "short" });
 const weekdayTime = (ts: number) =>
-  `${weekday(ts)} ${new Date(ts * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
+  `${weekday(ts)} ${timeText(new Date(ts * 1000), { hour: "2-digit", minute: "2-digit" })}`;
 
 /**
  * The running weekly window on the highest pace. `pace = used ÷ time passed × window length`.
@@ -272,13 +273,16 @@ export function weeklyPace(limits: LimitWindow[], records: UsageRecord[], now = 
     .map((g) => g.week)
     .filter((w) => w !== null);
   if (!rows.length) return null;
-  const len = LIMIT_SECONDS.week;
+  // A week that started at a usage reset is shorter: pace it over its own length.
+  const lenOf = (r: (typeof rows)[number]) => Math.max(1, r.w.resets_at - r.start);
   const withPace = rows.map((r) => {
+    const len = lenOf(r);
     const passed = Math.max(1, Math.min(len, now - r.start));
     return { r, passed, pace: (r.w.used_percent / passed) * len };
   });
   withPace.sort((a, b) => b.pace - a.pace);
   const { r, passed, pace } = withPace[0];
+  const len = lenOf(r);
   const used = r.w.used_percent;
   const resets = weekdayTime(r.w.resets_at);
   if (passed < 86400) {

@@ -65,6 +65,7 @@ export function Overview({ data, records, view, f, set, options, hooks, hookErro
       </section>
 
       <Card
+        plain
         title="Daily tokens"
         sub="Point at a day to see its tokens"
         actions={
@@ -83,7 +84,7 @@ export function Overview({ data, records, view, f, set, options, hooks, hookErro
       {limits.length > 0 ? (
         <PlanLimits groups={limits} metric="tokens" extra={trackingNote} />
       ) : (
-        <Card title="Plan limits" sub="5-hour sessions and weekly limits">
+        <Card plain title="Plan limits" sub="5-hour sessions and weekly limits">
           {trackingNote}
           <p className="ui-empty">No limit readings yet.{options.hasCodex ? " Codex adds them as you use it." : ""}</p>
         </Card>

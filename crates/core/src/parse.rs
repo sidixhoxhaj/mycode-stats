@@ -27,6 +27,30 @@ pub struct Call {
     pub id: Option<String>,
 }
 
+/// One use of a feature in a session (ADR 0023). `name` is a plain name, never text from the log.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mark {
+    pub session_id: String,
+    pub kind: MarkKind,
+    pub name: String,
+    pub count: u64,
+    /// Same key twice (resumed copies, a reply split over lines) counts once.
+    pub dedupe: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MarkKind {
+    Skill,
+    Command,
+    Agent,
+    Hook,
+    HookFailed,
+    Effort,
+    Speed,
+    /// Git branch of one request; the session keeps the branch with most requests.
+    Branch,
+}
+
 #[derive(Clone, Debug)]
 pub struct Span {
     pub start: i64,
@@ -107,6 +131,7 @@ pub const STEP_DAYS: i64 = 31;
 pub struct FileParse {
     pub events: Vec<Event>,
     pub calls: Vec<Call>,
+    pub marks: Vec<Mark>,
     pub spans: HashMap<String, Span>,
     pub limits: Vec<LimitSample>,
     /// Ordered steps from the last [`STEP_DAYS`] days. In memory only.
@@ -229,11 +254,46 @@ pub fn prompt_hash(text: &str) -> (u64, u32) {
     (hash_str(&norm.join(" ")), norm.len() as u32)
 }
 
-fn plain_word(w: &str) -> bool {
+pub(crate) fn plain_word(w: &str) -> bool {
     !w.is_empty()
         && w.len() <= 40
         && w.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'))
+}
+
+/// A git branch name as git allows it, without spaces or control characters.
+/// Rejects what git rejects too (a leading `/`, `..`, a trailing `/` or `.lock`), so a value that
+/// looks like a path is never kept.
+fn branch_name(v: &Value) -> Option<&str> {
+    v.as_str().filter(|b| {
+        !b.is_empty()
+            && b.len() <= 100
+            && !b.starts_with('/')
+            && !b.ends_with('/')
+            && !b.ends_with(".lock")
+            && !b.contains("..")
+            && b.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | '+'))
+    })
+}
+
+/// The name in a command line, `<command-name>/name</command-name>`, and whether it had the slash.
+/// Only a line that starts with a `<command-…>` tag counts, so a tag pasted into a prompt doesn't.
+fn command_name(content: &Value) -> Option<(String, bool)> {
+    let text = match content {
+        Value::String(s) => s.as_str(),
+        Value::Array(a) => {
+            a.iter().find(|b| b["type"].as_str() == Some("text"))?["text"].as_str()?
+        }
+        _ => return None,
+    };
+    if !text.trim_start().starts_with("<command-") {
+        return None;
+    }
+    let rest = &text[text.find("<command-name>")? + "<command-name>".len()..];
+    let raw = rest[..rest.find("</command-name>")?].trim();
+    let name = raw.strip_prefix('/').unwrap_or(raw);
+    plain_word(name).then(|| (name.to_string(), raw.starts_with('/')))
 }
 
 /// "npm test" from `cd app && FOO=1 npm test -- --watch`. Leading `KEY=value` parts and `cd … &&`
@@ -278,7 +338,9 @@ fn subcommand(w: &str) -> bool {
 }
 
 fn count_lines(v: &Value) -> u32 {
-    v.as_str().map(|s| s.lines().count().max(1) as u32).unwrap_or(0)
+    v.as_str()
+        .map(|s| s.lines().count().max(1) as u32)
+        .unwrap_or(0)
 }
 
 /// Text length of a `tool_result` content: a string or an array of blocks.
@@ -424,17 +486,12 @@ pub fn parse_claude(path: &Path) -> FileParse {
 
         let sidechain = v["isSidechain"].as_bool().unwrap_or(false);
         let agent = if sidechain || in_subagents {
-            Some(
-                v["agentId"]
-                    .as_str()
-                    .map(String::from)
-                    .unwrap_or_else(|| {
-                        fallback_session
-                            .strip_prefix("agent-")
-                            .unwrap_or(&fallback_session)
-                            .to_string()
-                    }),
-            )
+            Some(v["agentId"].as_str().map(String::from).unwrap_or_else(|| {
+                fallback_session
+                    .strip_prefix("agent-")
+                    .unwrap_or(&fallback_session)
+                    .to_string()
+            }))
         } else {
             None
         };
@@ -450,15 +507,72 @@ pub fn parse_claude(path: &Path) -> FileParse {
                 }
             };
         }
+        // Feature uses (ADR 0023). Lines are keyed by their uuid, so resumed copies count once.
+        let line_key = v["uuid"].as_str();
+        macro_rules! mark {
+            ($kind:expr, $name:expr, $count:expr, $key:expr) => {
+                out.marks.push(Mark {
+                    session_id: session.clone(),
+                    kind: $kind,
+                    name: $name,
+                    count: $count,
+                    dedupe: $key,
+                })
+            };
+        }
         let content = &v["message"]["content"];
         match v["type"].as_str() {
             Some("system") => {
-                if v["subtype"].as_str() == Some("compact_boundary") {
-                    step!(StepKind::Compact);
+                match v["subtype"].as_str() {
+                    Some("compact_boundary") => step!(StepKind::Compact),
+                    Some("stop_hook_summary") => {
+                        let key = line_key.map(String::from);
+                        let runs = u(&v["hookCount"]);
+                        let failed = ["hookErrors", "failedHookErrorIndexes"]
+                            .iter()
+                            .map(|k| v[*k].as_array().map_or(0, |a| a.len() as u64))
+                            .max()
+                            .unwrap_or(0);
+                        if runs > 0 {
+                            mark!(MarkKind::Hook, "Stop".into(), runs, key.clone());
+                        }
+                        if failed > 0 {
+                            mark!(MarkKind::HookFailed, "Stop".into(), failed, key);
+                        }
+                    }
+                    _ => {}
+                }
+                continue;
+            }
+            Some("attachment") => {
+                let a = &v["attachment"];
+                let kind = a["type"].as_str().unwrap_or("");
+                // `hook_success` or an error kind; Stop hooks come from `stop_hook_summary`.
+                let failed = kind.contains("error") || kind == "hook_cancelled";
+                let event = a["hookEvent"].as_str().filter(|e| plain_word(e));
+                if let Some(event) = event.filter(|e| !e.ends_with("Stop")) {
+                    if kind == "hook_success" || (kind.starts_with("hook_") && failed) {
+                        let key = line_key.map(String::from);
+                        mark!(MarkKind::Hook, event.to_string(), 1, key.clone());
+                        if failed || a["exitCode"].as_i64().is_some_and(|c| c != 0) {
+                            mark!(MarkKind::HookFailed, event.to_string(), 1, key);
+                        }
+                    }
                 }
                 continue;
             }
             Some("user") => {
+                if let Some((name, slash)) = command_name(content) {
+                    let meta = v["isMeta"].as_bool().unwrap_or(false);
+                    let skill_load = content.to_string().contains("<skill-format>");
+                    // A skill loaded into a subagent arrives as a hidden command; a typed command
+                    // is the user's own line in the main session.
+                    if meta && skill_load {
+                        mark!(MarkKind::Skill, name, 1, line_key.map(String::from));
+                    } else if !meta && slash && agent.is_none() {
+                        mark!(MarkKind::Command, name, 1, line_key.map(String::from));
+                    }
+                }
                 if v["isCompactSummary"].as_bool() == Some(true) {
                     step!(StepKind::Compact);
                     continue;
@@ -522,6 +636,19 @@ pub fn parse_claude(path: &Path) -> FileParse {
             (Some(m), None) => Some(m.to_string()),
             _ => None,
         };
+        if tokens.is_some() {
+            if let Some(e) = v["effort"].as_str().filter(|e| plain_word(e)) {
+                mark!(MarkKind::Effort, e.to_string(), 1, dedupe.clone());
+            }
+            if let Some(s) = usage["speed"].as_str().filter(|s| plain_word(s)) {
+                if s != "standard" {
+                    mark!(MarkKind::Speed, s.to_string(), 1, dedupe.clone());
+                }
+            }
+            if let Some(b) = branch_name(&v["gitBranch"]) {
+                mark!(MarkKind::Branch, b.to_string(), 1, dedupe.clone());
+            }
+        }
         if let Some(t) = tokens {
             let key = dedupe
                 .clone()
@@ -539,10 +666,29 @@ pub fn parse_claude(path: &Path) -> FileParse {
             for block in blocks {
                 if block["type"].as_str() == Some("tool_use") {
                     if let Some(name) = block["name"].as_str() {
+                        let id = block["id"].as_str().map(String::from);
+                        let input = &block["input"];
+                        match name {
+                            "Skill" => {
+                                if let Some(s) = input["skill"].as_str().filter(|s| plain_word(s)) {
+                                    mark!(MarkKind::Skill, s.to_string(), 1, id.clone());
+                                }
+                            }
+                            "Task" | "Agent" => {
+                                // No type means the default agent; an odd one is "other".
+                                let t = match input["subagent_type"].as_str() {
+                                    None | Some("") => "general-purpose",
+                                    Some(s) if plain_word(s) => s,
+                                    Some(_) => "other",
+                                };
+                                mark!(MarkKind::Agent, t.to_string(), 1, id.clone());
+                            }
+                            _ => {}
+                        }
                         out.calls.push(Call {
                             session_id: session.clone(),
                             name: name.to_string(),
-                            id: block["id"].as_str().map(String::from),
+                            id,
                         });
                     }
                     if let Some(k) = claude_tool_step(block) {
@@ -795,7 +941,12 @@ fn codex_tool_step(name: &str, id: String, p: &Value) -> StepKind {
         _ => None,
     };
     match cmd {
-        Some(c) if matches!(name, "shell" | "exec_command" | "container.exec" | "local_shell") || p["type"].as_str() == Some("local_shell_call") => {
+        Some(c)
+            if matches!(
+                name,
+                "shell" | "exec_command" | "container.exec" | "local_shell"
+            ) || p["type"].as_str() == Some("local_shell_call") =>
+        {
             StepKind::Command {
                 id,
                 label: command_label(&c),

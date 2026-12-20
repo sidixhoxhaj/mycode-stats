@@ -1,4 +1,5 @@
 import type { LimitKind, LimitWindow, Metric, Session, Tool, UsageRecord } from "./types";
+import { dateText, dateTimeText } from "./locale";
 
 export type Range = "7d" | "30d" | "90d" | "1y" | "all";
 
@@ -247,6 +248,143 @@ export function toolCalls(records: UsageRecord[], sessions: Session[]): Group[] 
     .sort((a, b) => b.tokens - a.tokens);
 }
 
+// ---- features used: skills, commands, agents, MCP servers, hooks, effort, branches (ADR 0023) ----
+
+export interface HookRow {
+  key: string;
+  runs: number;
+  failed: number;
+  where: string[];
+  projects: ProjectCount[];
+}
+
+export interface ProjectCount {
+  name: string;
+  n: number;
+  /** Hooks only: failed runs in this project. */
+  failed?: number;
+}
+
+/** A feature and how often it was used (in `tokens`), with where it comes from. */
+export interface FeatureGroup extends Group {
+  where: string[];
+  /** Projects whose sessions used it, most first. */
+  projects: ProjectCount[];
+}
+
+export interface FeatureUse {
+  /** Counts in `tokens`, like `toolCalls`. */
+  skills: FeatureGroup[];
+  commands: FeatureGroup[];
+  agents: FeatureGroup[];
+  mcp: FeatureGroup[];
+  effort: Group[];
+  speed: Group[];
+  hooks: HookRow[];
+  /** Real tokens and cost per git branch. Empty when no session knows its branch. */
+  branches: Group[];
+}
+
+function countMap(into: Map<string, number>, from?: Record<string, number>) {
+  for (const [k, n] of Object.entries(from ?? {})) into.set(k, (into.get(k) ?? 0) + n);
+}
+
+function countGroups(
+  m: Map<string, number>,
+  where: (key: string) => string[],
+  projects: (key: string) => ProjectCount[],
+  tool: (key: string) => Tool | undefined = () => undefined,
+): FeatureGroup[] {
+  return [...m.entries()]
+    .map(([key, n]) => ({ key, cost: 0, tokens: n, where: where(key), projects: projects(key), tool: tool(key) }))
+    .sort((a, b) => b.tokens - a.tokens || a.key.localeCompare(b.key));
+}
+
+export const NO_BRANCH = "(no branch)";
+
+/** What the sessions behind `records` used. */
+export function featureUse(records: UsageRecord[], sessions: Session[]): FeatureUse {
+  const byKey = new Map(sessions.map((s) => [sessionKey(s), s]));
+  const used = new Set(records.map(sessionKey));
+  const maps = {
+    skills: new Map<string, number>(), commands: new Map<string, number>(), agents: new Map<string, number>(),
+    mcp: new Map<string, number>(), effort: new Map<string, number>(), speed: new Map<string, number>(),
+    hooks: new Map<string, number>(), failed: new Map<string, number>(),
+  };
+  // "skill:check" → places it comes from. A hook can name several, comma-separated.
+  const sources = new Map<string, Set<string>>();
+  const inProjects = new Map<string, Map<string, number>>();
+  const failedIn = new Map<string, Map<string, number>>();
+  // "skill:check" → the tool it was used with; undefined once both tools used it.
+  const toolOf = new Map<string, Tool | undefined>();
+  for (const k of used) {
+    const s = byKey.get(k);
+    const f = s?.features;
+    if (!f) continue;
+    const project = s.project || "(no folder)";
+    for (const [kind, map] of [
+      ["skill", f.skills], ["command", f.commands], ["agent", f.agents], ["mcp", f.mcp], ["hook", f.hooks],
+    ] as const) {
+      for (const [name, n] of Object.entries(map ?? {})) {
+        const key = `${kind}:${name}`;
+        toolOf.set(key, !toolOf.has(key) || toolOf.get(key) === s.tool ? s.tool : undefined);
+        let m = inProjects.get(key);
+        if (!m) inProjects.set(key, (m = new Map()));
+        m.set(project, (m.get(project) ?? 0) + n);
+      }
+    }
+    for (const [name, n] of Object.entries(f.hooks_failed ?? {})) {
+      const key = `hook:${name}`;
+      let m = failedIn.get(key);
+      if (!m) failedIn.set(key, (m = new Map()));
+      m.set(project, (m.get(project) ?? 0) + n);
+    }
+    for (const [key, label] of Object.entries(f.sources ?? {})) {
+      let set = sources.get(key);
+      if (!set) sources.set(key, (set = new Set()));
+      for (const l of label.split(", ")) set.add(l);
+    }
+    countMap(maps.skills, f.skills);
+    countMap(maps.commands, f.commands);
+    countMap(maps.agents, f.agents);
+    countMap(maps.mcp, f.mcp);
+    countMap(maps.effort, f.effort);
+    countMap(maps.speed, f.speed);
+    countMap(maps.hooks, f.hooks);
+    countMap(maps.failed, f.hooks_failed);
+  }
+  const where = (kind: string) => (name: string) => [...(sources.get(`${kind}:${name}`) ?? [])].sort();
+  const projectsOf = (kind: string) => (name: string) =>
+    [...(inProjects.get(`${kind}:${name}`) ?? new Map<string, number>()).entries()]
+      .map(([p, n]) => ({ name: p, n, failed: failedIn.get(`${kind}:${name}`)?.get(p) }))
+      .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+  const toolFor = (kind: string) => (name: string) => toolOf.get(`${kind}:${name}`);
+  const hooks = [...maps.hooks.entries()]
+    .map(([key, runs]) => ({ key, runs, failed: maps.failed.get(key) ?? 0, where: where("hook")(key), projects: projectsOf("hook")(key) }))
+    .sort((a, b) => b.runs - a.runs || a.key.localeCompare(b.key));
+
+  const branches = new Map<string, Group>();
+  let known = false;
+  for (const r of records) {
+    const b = byKey.get(sessionKey(r))?.git_branch || NO_BRANCH;
+    if (b !== NO_BRANCH) known = true;
+    let g = branches.get(b);
+    if (!g) branches.set(b, (g = { key: b, cost: 0, tokens: 0 }));
+    g.cost += r.cost;
+    g.tokens += tokensOf(r);
+  }
+  return {
+    skills: countGroups(maps.skills, where("skill"), projectsOf("skill"), toolFor("skill")),
+    commands: countGroups(maps.commands, where("command"), projectsOf("command")),
+    agents: countGroups(maps.agents, where("agent"), projectsOf("agent")),
+    mcp: countGroups(maps.mcp, where("mcp"), projectsOf("mcp"), toolFor("mcp")),
+    effort: countGroups(maps.effort, () => [], () => []),
+    speed: countGroups(maps.speed, () => [], () => []),
+    hooks,
+    branches: known ? [...branches.values()].sort((a, b) => b.tokens - a.tokens) : [],
+  };
+}
+
 export function subagentShare(records: UsageRecord[], metric: Metric): number {
   let sub = 0, all = 0;
   for (const r of records) {
@@ -418,11 +556,18 @@ export function traySummary(records: UsageRecord[], limits: LimitWindow[], updat
 
 export const LIMIT_SECONDS: Record<LimitKind, number> = { session: 5 * 3600, week: 7 * 86400 };
 
+/** When a window started. A usage reset splits a window; each part has its own start. */
+export const limitStart = (w: LimitWindow) => (w.started_at ? w.started_at : w.resets_at - LIMIT_SECONDS[w.kind]);
+
 export interface LimitRow {
   w: LimitWindow;
   start: number;
   tokens: number;
   cost: number;
+  /** The provider reset usage early: this part ended at the reset. */
+  endedByReset?: boolean;
+  /** This part began at an early usage reset. */
+  startedByReset?: boolean;
 }
 
 export interface LimitGroup {
@@ -451,14 +596,18 @@ export function limitGroups(limits: LimitWindow[], records: UsageRecord[], f: Fi
     if (!groups.has(key)) groups.set(key, { tool: w.tool, account: w.account, session: null, week: null, pastSessions: [], pastWeeks: [] });
   }
   const row = (w: LimitWindow): LimitRow => {
-    const start = w.resets_at - LIMIT_SECONDS[w.kind];
+    const start = limitStart(w);
     let tokens = 0, cost = 0;
     for (const r of records) {
       if (r.tool !== w.tool || r.account !== w.account || r.hour < start - 3599 || r.hour >= w.resets_at) continue;
       tokens += tokensOf(r);
       cost += r.cost;
     }
-    return { w, start, tokens, cost };
+    // Parts of a reset window meet: one ends where the next starts.
+    const peers = shown.filter((o) => o !== w && o.tool === w.tool && o.account === w.account && o.kind === w.kind && o.started_at);
+    const endedByReset = !!w.started_at && peers.some((o) => Math.abs(limitStart(o) - w.resets_at) < 900);
+    const startedByReset = !!w.started_at && peers.some((o) => Math.abs(o.resets_at - w.started_at!) < 900);
+    return { w, start, tokens, cost, endedByReset, startedByReset };
   };
   const sorted = [...shown].sort((a, b) => b.resets_at - a.resets_at);
   for (const w of sorted) {
@@ -486,7 +635,7 @@ export function fmtIn(ts: number): string {
 }
 
 export function fmtWhen(ts: number, withDate = true): string {
-  return new Date(ts * 1000).toLocaleString(undefined, {
+  return dateTimeText(new Date(ts * 1000), {
     ...(withDate ? { weekday: "short", month: "short", day: "numeric" } : {}),
     hour: "2-digit",
     minute: "2-digit",
@@ -496,12 +645,27 @@ export function fmtWhen(ts: number, withDate = true): string {
 export function fmtSpan(start: number, end: number, kind: LimitKind): string {
   if (kind === "week") {
     const o: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
-    return `${new Date(start * 1000).toLocaleDateString(undefined, o)} – ${new Date(end * 1000).toLocaleDateString(undefined, o)}`;
+    return `${dateText(new Date(start * 1000), o)} – ${dateText(new Date(end * 1000), o)}`;
   }
   return `${fmtWhen(start)} – ${fmtWhen(end, false)}`;
 }
 
 // ---- formatting ----
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** "Opus 4.5" for `claude-opus-4-5-20251101`, "GPT-5.1 Codex Max" for `gpt-5.1-codex-max`. Unknown ids stay as they are. */
+export function fmtModel(id: string): string {
+  const base = id.replace(/\[1m\]$/i, "");
+  const long = base !== id ? " (1M)" : "";
+  let m = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(base);
+  if (m) return `${cap(m[1])} ${m[2]}${m[3] ? `.${m[3]}` : ""}${long}`;
+  m = /^claude-(\d+)(?:-(\d))?-(opus|sonnet|haiku)(?:-\d{8})?$/.exec(base);
+  if (m) return `${cap(m[3])} ${m[1]}${m[2] ? `.${m[2]}` : ""}${long}`;
+  m = /^gpt-(\d+(?:\.\d+)?)((?:-[a-z]+)*)$/.exec(base);
+  if (m) return `GPT-${m[1]}${m[2].split("-").filter(Boolean).map((w) => ` ${cap(w)}`).join("")}${long}`;
+  return id;
+}
 
 export function fmtCost(n: number): string {
   if (n >= 1000) return `$${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`;
@@ -528,7 +692,7 @@ export function fmtDuration(sec: number): string {
 }
 
 export function fmtDate(ts: number): string {
-  return new Date(ts * 1000).toLocaleString(undefined, {
+  return dateTimeText(new Date(ts * 1000), {
     month: "short",
     day: "numeric",
     hour: "2-digit",

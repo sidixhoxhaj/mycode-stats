@@ -3,9 +3,50 @@
 
     python3 scripts/make-demo-logs.py /tmp/demo-home
     HOME=/tmp/demo-home cargo run -p mycode-core --bin mycode-stats-cli -- --json --offline > public/demo.json
+    python3 scripts/make-demo-logs.py --add-history public/demo.json
+
+The last step adds past Claude Code weeks. The app keeps those itself while it runs (Claude Code only
+shows the current window), so the CLI can't produce them from logs.
 """
 import json, os, random, sys, uuid
 from datetime import datetime, timedelta, timezone
+
+def add_history(path, weeks=20):
+    """Past weekly windows for each Claude Code account in a demo dataset, like the app's own history."""
+    random.seed(11)
+    with open(path) as f:
+        data = json.load(f)
+    limits = data.get("limits", [])
+    current = [w for w in limits if w["tool"] == "claude-code" and w["kind"] == "week"]
+    for cur in current:
+        have = {w["resets_at"] for w in limits if w["tool"] == "claude-code" and w["account"] == cur["account"]}
+        for k in range(1, weeks + 1):
+            resets = cur["resets_at"] - k * 7 * 86400
+            if resets in have:
+                continue
+            # Most weeks well under the limit, a few close to it.
+            used = round(min(100.0, random.choice([random.uniform(25, 70)] * 4 + [random.uniform(80, 99)])), 1)
+            if k == 6:
+                # A week the provider reset early: 88% by day 3, then a fresh start (ADR 0024).
+                cut = resets - 4 * 86400
+                limits.append({"tool": "claude-code", "account": cur["account"], "kind": "week",
+                               "resets_at": cut, "used_percent": 88.0, "seen_at": cut - 3600,
+                               "started_at": resets - 7 * 86400})
+                limits.append({"tool": "claude-code", "account": cur["account"], "kind": "week",
+                               "resets_at": resets, "used_percent": 34.0, "seen_at": resets - 7200,
+                               "started_at": cut})
+                continue
+            limits.append({"tool": "claude-code", "account": cur["account"], "kind": "week",
+                           "resets_at": resets, "used_percent": used,
+                           "seen_at": resets - random.randint(1, 30) * 3600})
+    data["limits"] = limits
+    with open(path, "w") as f:
+        json.dump(data, f)
+    print(f"Added {weeks} past weeks for {len(current)} Claude Code account(s) to {path}")
+
+if len(sys.argv) > 2 and sys.argv[1] == "--add-history":
+    add_history(sys.argv[2])
+    sys.exit(0)
 
 home = sys.argv[1] if len(sys.argv) > 1 else "/tmp/demo-home"
 random.seed(7)
@@ -33,8 +74,41 @@ projects = {
     ".claude-work": ["payroll-web", "design-system", "experiments"],
 }
 codex_projects = ["boosq", "itv-iptv", "payroll-web"]
-tools = ["Read", "Edit", "Bash", "Grep", "Write", "Glob", "TodoWrite", "Task", "WebFetch"]
-tool_w = [30, 22, 18, 10, 6, 5, 4, 3, 2]
+tools = ["Read", "Edit", "Bash", "Grep", "Write", "Glob", "TodoWrite", "Task", "WebFetch", "Skill",
+         "mcp__claude_ai_Supabase__execute_sql", "mcp__github__create_pull_request", "mcp__claude-in-chrome__navigate"]
+tool_w = [30, 22, 18, 10, 6, 5, 4, 3, 2, 3, 2, 1, 1]
+# Session features (ADR 0023): names only.
+skills = ["check", "new-adr", "code-review", "simplify", "log-format"]
+agents = ["general-purpose", "Explore", "privacy-reviewer", "Plan"]
+commands = ["model", "compact", "clear", "check", "effort"]
+branches = ["main", "main", "feat/insights", "fix/sync-retry", "feat/profiles"]
+
+# Where they come from: a user skill, a plugin with a skill, an agent and a hook, MCP in .claude.json.
+def touch(path, text="x"):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(text)
+
+for folder in accounts:
+    root = os.path.join(home, folder)
+    for skill in ["check", "new-adr"]:
+        touch(os.path.join(root, "skills", skill, "SKILL.md"))
+    plugin = os.path.join(root, "plugins", "cache", "demo", "engineering", "1.2.0")
+    touch(os.path.join(plugin, "skills", "log-format", "SKILL.md"))
+    touch(os.path.join(plugin, "agents", "privacy-reviewer.md"))
+    touch(os.path.join(plugin, "hooks", "hooks.json"), json.dumps({"hooks": {"Stop": []}}))
+    touch(os.path.join(root, "settings.json"), json.dumps({"hooks": {"Stop": []}}))
+cfg_path = os.path.join(home, ".claude.json")
+cfg = json.load(open(cfg_path))
+cfg["mcpServers"] = {"github": {}}
+json.dump(cfg, open(cfg_path, "w"))
+
+def tool_input(tool):
+    if tool == "Skill":
+        return {"skill": random.choice(skills)}
+    if tool == "Task":
+        return {"subagent_type": random.choice(agents)}
+    return {}
 
 def session_start(day):
     # Weekdays: work hours and evenings. Weekends: fewer, afternoons.
@@ -66,12 +140,17 @@ for folder, email in accounts.items():
             )[0]
             lines = []
             ctx = 15000
+            branch = random.choice(branches)
+            effort = random.choices(["medium", "high", "max"], [8, 2, 1])[0]
+            base = {"sessionId": sid, "cwd": cwd, "gitBranch": branch}
             for turn in range(random.randint(4, 40)):
                 t += timedelta(seconds=random.randint(20, 240))
                 if t > now:
                     break
-                lines.append({"type": "user", "sessionId": sid, "cwd": cwd, "timestamp": iso(t),
-                              "message": {"role": "user", "content": "…"}})
+                typed = random.random() < 0.08
+                lines.append({"type": "user", **base, "uuid": str(uuid.uuid4()), "timestamp": iso(t),
+                              "message": {"role": "user", "content":
+                                          f"<command-name>/{random.choice(commands)}</command-name>" if typed else "…"}})
                 for step in range(random.randint(1, 6)):
                     t += timedelta(seconds=random.randint(3, 40))
                     side = random.random() < 0.12
@@ -86,13 +165,18 @@ for folder, email in accounts.items():
                     req = "req_" + uuid.uuid4().hex[:20]
                     tool = random.choices(tools, tool_w)[0]
                     lines.append({
-                        "type": "assistant", "sessionId": sid, "cwd": cwd, "isSidechain": side,
-                        "timestamp": iso(t), "requestId": req,
+                        "type": "assistant", **base, "isSidechain": side, "uuid": str(uuid.uuid4()),
+                        "timestamp": iso(t), "requestId": req, "effort": effort,
                         "message": {"id": msg_id, "model": model, "role": "assistant",
                                     "content": [{"type": "tool_use", "id": "toolu_" + uuid.uuid4().hex[:16],
-                                                 "name": tool, "input": {}}],
+                                                 "name": tool, "input": tool_input(tool)}],
                                     "usage": usage},
                     })
+                if random.random() < 0.5:
+                    failed = random.random() < 0.05
+                    lines.append({"type": "system", "subtype": "stop_hook_summary", **base, "uuid": str(uuid.uuid4()),
+                                  "timestamp": iso(t), "hookCount": 1, "hookErrors": ["…"] if failed else [],
+                                  "failedHookErrorIndexes": []})
                 if ctx > 160000:
                     ctx = 20000
             if lines:
@@ -120,12 +204,13 @@ def codex_limits(t, tokens):
 # Codex sessions.
 for d in range(150, -1, -1):
     day = (now - timedelta(days=d)).replace(hour=0, minute=0, second=0, microsecond=0)
-    if random.random() < 0.55:
+    # Always a session today, a couple of hours ago, so the preview shows live Codex limits.
+    if d > 0 and random.random() < 0.55:
         continue
-    for _ in range(random.randint(1, 2)):
+    for i in range(random.randint(1, 2)):
         proj = random.choice(codex_projects)
         sid = str(uuid.uuid4())
-        t = session_start(day)
+        t = now - timedelta(hours=2, minutes=random.randint(0, 50)) if d == 0 and i == 0 else session_start(day)
         if t > now:
             continue
         model = random.choice(["gpt-5.1-codex", "gpt-5.1-codex-max", "gpt-5.1-codex-mini"])
