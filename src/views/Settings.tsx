@@ -3,12 +3,13 @@ import { api } from "../api";
 import type { Dataset, LimitHook, Settings as S, Tool } from "../types";
 import { breakdown, fmtAgo, tildePath, toolName } from "../stats";
 import { Screen } from "../components/Screen";
-import { DesktopIcon, LaptopIcon } from "../components/Icons";
-import { Button, Card, CopyAddress, Dialog, ListRow, Pager, Segmented, Select, Switch, ToolTile, usePages } from "../ui";
+import { CloudIcon, DesktopIcon, FolderIcon, LaptopIcon, PeopleIcon, SettingsIcon, ShieldIcon } from "../components/Icons";
+import { Button, Card, CopyAddress, Dialog, ListRow, Segmented, Select, Switch, ToolTile } from "../ui";
 import { SupabaseConnect, projectHost } from "../components/SupabaseConnect";
 import { orderedProfiles, ProfileRule, useProfileEditor } from "../components/ProfileEditor";
 import { RELEASES_PAGE } from "../components/UpdateBanner";
 import type { Updates } from "../useUpdates";
+import { numericDate } from "../locale";
 
 const REFRESH = [1, 5, 10, 15, 30, 60];
 
@@ -62,6 +63,27 @@ function Row({ label, sub, htmlFor, children }: { label: string; sub?: string; h
   );
 }
 
+/** A titled group of rows, like a System Settings box: heading above, explanation below. */
+function Group({ title, foot, danger, children }: { title?: string; foot?: React.ReactNode; danger?: boolean; children: React.ReactNode }) {
+  return (
+    <section className={`set-group${danger ? " set-group--danger" : ""}`} aria-label={title}>
+      {title && <h3>{title}</h3>}
+      <Card className={danger ? "danger-zone" : undefined}>{children}</Card>
+      {foot && <p className="ui-hint">{foot}</p>}
+    </section>
+  );
+}
+
+type SectionId = "general" | "sources" | "profiles" | "sync" | "data";
+const SECTIONS: { id: SectionId; label: string; about: string; icon: React.ReactNode }[] = [
+  { id: "general", label: "General", about: "This device, refresh and updates.", icon: <SettingsIcon /> },
+  { id: "sources", label: "Sources", about: "Where the app finds your Claude Code and Codex logs.", icon: <FolderIcon /> },
+  { id: "profiles", label: "Profiles", about: "Split your usage into profiles such as Work and Personal.", icon: <PeopleIcon /> },
+  { id: "sync", label: "Sync", about: "See usage from all your devices, through your own Supabase project.", icon: <CloudIcon /> },
+  { id: "data", label: "Data", about: "Usage this device keeps, and what you can remove.", icon: <ShieldIcon /> },
+];
+const SECTION_KEY = "settings-section";
+
 export function SettingsView({ data, updates, version, onSaved, onSyncNow, loading }: {
   data: Dataset | null;
   updates: Updates;
@@ -73,22 +95,71 @@ export function SettingsView({ data, updates, version, onSaved, onSyncNow, loadi
 }) {
   const { s, update, saveNow, saved } = useSettings(() => onSaved(false), data?.generated_at ?? 0);
   const [error, setError] = useState<string | null>(null);
+  const [section, setSection] = useState<SectionId>(() => {
+    const saved = sessionStorage.getItem(SECTION_KEY);
+    return SECTIONS.some((x) => x.id === saved) ? (saved as SectionId) : "general";
+  });
+  const nav = useRef<HTMLElement>(null);
   if (!s) return <Screen title="Settings" notices={false}>{null}</Screen>;
+
+  const pick = (id: SectionId) => {
+    setSection(id);
+    sessionStorage.setItem(SECTION_KEY, id);
+  };
+  // Up and down arrows move through the list, like a sidebar.
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const i = SECTIONS.findIndex((x) => x.id === section);
+    const next = SECTIONS[(i + (e.key === "ArrowDown" ? 1 : SECTIONS.length - 1)) % SECTIONS.length];
+    pick(next.id);
+    nav.current?.querySelector<HTMLButtonElement>(`[data-id="${next.id}"]`)?.focus();
+  };
+
+  const current = SECTIONS.find((x) => x.id === section)!;
+  const done = () => onSaved(false);
 
   return (
     <Screen title="Settings" sub={saved === "saving" ? "Saving…" : saved === "saved" ? "Saved" : undefined} notices={false}>
-      {error && <div className="banner bad">{error}</div>}
       <div className="settings">
-        <div className="settings-col">
-          <Sources data={data} s={s} update={update} />
-          <ThisDevice s={s} update={update} onError={setError} onSaved={() => onSaved(false)} />
-          <HistoryCard data={data} onError={setError} onSaved={() => onSaved(false)} />
-          <Profiles data={data} s={s} update={update} />
-          <DangerZone data={data} onError={setError} onSaved={() => onSaved(false)} />
-        </div>
-        <div className="settings-col">
-          <Sync data={data} s={s} update={update} saveNow={saveNow} onSaved={onSaved} onSyncNow={onSyncNow} loading={loading} onError={setError} />
-          <UpdatesCard updates={updates} version={version} s={s} update={update} />
+        <nav className="set-nav" aria-label="Settings" ref={nav} onKeyDown={onKey}>
+          {SECTIONS.map((x) => (
+            <button
+              key={x.id}
+              type="button"
+              data-id={x.id}
+              className="sb-item"
+              aria-current={x.id === section ? "page" : undefined}
+              onClick={() => pick(x.id)}
+            >
+              <span className="sb-icon" aria-hidden="true">{x.icon}</span>
+              <span className="sb-text"><span>{x.label}</span></span>
+            </button>
+          ))}
+        </nav>
+        <div className="set-pane" key={section}>
+          <header className="set-head">
+            <h2>{current.label}</h2>
+            <p>{current.about}</p>
+          </header>
+          {error && <div className="banner bad" role="alert">{error}</div>}
+          {section === "general" && (
+            <>
+              <ThisDevice s={s} update={update} onError={setError} onSaved={done} />
+              <UpdatesCard updates={updates} version={version} s={s} update={update} />
+            </>
+          )}
+          {section === "sources" && <Sources data={data} s={s} update={update} />}
+          {section === "profiles" && <Profiles data={data} s={s} update={update} />}
+          {section === "sync" && (
+            <Sync data={data} s={s} update={update} saveNow={saveNow} onSaved={onSaved} onSyncNow={onSyncNow} loading={loading} onError={setError} />
+          )}
+          {section === "data" && (
+            <>
+              <HistoryCard data={data} onError={setError} onSaved={done} />
+              <DangerZone data={data} onError={setError} onSaved={done} />
+            </>
+          )}
         </div>
       </div>
     </Screen>
@@ -110,7 +181,7 @@ function UpdatesCard({ updates, version, s, update }: { updates: Updates; versio
     : "Updates are signed; the app only installs ones signed by MyCode Stats.";
   const canInstall = state.kind === "available" && !state.info.manual;
   return (
-    <Card title="Updates">
+    <Group title="Updates">
       <div className="ui-rows">
         <Row label={version ? `MyCode Stats ${version}` : "MyCode Stats"} sub={sub}>
           {canInstall ? (
@@ -128,7 +199,7 @@ function UpdatesCard({ updates, version, s, update }: { updates: Updates; versio
           <Switch label="Check automatically" checked={s.check_updates ?? true} onChange={(on) => update({ check_updates: on })} />
         </Row>
       </div>
-    </Card>
+    </Group>
   );
 }
 
@@ -150,8 +221,11 @@ function Sources({ data, s, update }: { data: Dataset | null; s: S; update: Upd 
   };
 
   return (
-    <div>
-      <Card title="Sources">
+    <>
+      <Group
+        title="Folders"
+        foot="Found automatically. Add a folder if you keep Claude Code or Codex somewhere else. Each folder counts as one account."
+      >
         <div className="ui-rows">
           {data?.sources.map((src) => (
             <ListRow
@@ -170,8 +244,7 @@ function Sources({ data, s, update }: { data: Dataset | null; s: S; update: Upd 
         <div className="card-foot">
           <Button variant="plain" onClick={() => setAdding(true)} aria-haspopup="dialog">Add Folder…</Button>
         </div>
-      </Card>
-      <p className="ui-hint">Found automatically. Add a folder if you keep Claude Code or Codex somewhere else. Each folder counts as one account.</p>
+      </Group>
 
       <Dialog
         open={adding}
@@ -197,7 +270,7 @@ function Sources({ data, s, update }: { data: Dataset | null; s: S; update: Upd 
           <Segmented label="Tool" options={[{ id: "claude-code", label: "Claude Code" }, { id: "codex", label: "Codex" }]} value={tool} onChange={setTool} />
         </div>
       </Dialog>
-    </div>
+    </>
   );
 }
 
@@ -215,7 +288,10 @@ function ThisDevice({ s, update, onError, onSaved }: { s: S; update: Upd; onErro
   const unreadable = hooks.filter((h) => h.state === "unreadable");
 
   return (
-    <Card title="This device">
+    <Group
+      title="This device"
+      foot={unreadable.length > 0 ? <span className="error">Can't read settings.json in {unreadable.map((h) => h.path).join(", ")}. Fix it first.</span> : undefined}
+    >
       <div className="ui-rows">
         <Row label="Name" htmlFor="dev-name">
           <input id="dev-name" className="ui-field" value={s.machine_name} onChange={(e) => update({ machine_name: e.target.value })} />
@@ -249,10 +325,7 @@ function ThisDevice({ s, update, onError, onSaved }: { s: S; update: Upd; onErro
           </Row>
         )}
       </div>
-      {unreadable.length > 0 && (
-        <p className="error">Can't read settings.json in {unreadable.map((h) => h.path).join(", ")}. Fix it first.</p>
-      )}
-    </Card>
+    </Group>
   );
 }
 
@@ -260,10 +333,10 @@ function ThisDevice({ s, update, onError, onSaved }: { s: S; update: Upd; onErro
 
 function HistoryCard({ data, onError, onSaved }: { data: Dataset | null; onError: (e: string) => void; onSaved: () => void }) {
   const [confirm, setConfirm] = useState(false);
-  const since = data?.history_since ? new Date(data.history_since * 1000).toLocaleDateString() : null;
+  const since = data?.history_since ? numericDate(new Date(data.history_since * 1000)) : null;
   const kept = data?.history_kept ?? 0;
   return (
-    <Card title="History">
+    <Group title="Saved history">
       <div className="ui-rows">
         <Row
           label={since ? `Goes back to ${since}` : "No usage yet"}
@@ -295,7 +368,7 @@ function HistoryCard({ data, onError, onSaved }: { data: Dataset | null; onError
           </>
         }
       />
-    </Card>
+    </Group>
   );
 }
 
@@ -304,25 +377,26 @@ function HistoryCard({ data, onError, onSaved }: { data: Dataset | null; onError
 function Profiles({ data, s, update }: { data: Dataset | null; s: S; update: Upd }) {
   const ps = s.profiles;
   const editor = useProfileEditor(ps, (profiles) => update({ profiles }));
-  const pages = usePages(orderedProfiles(ps), 3);
 
   return (
-    <div>
-      <Card title="Profiles" actions={<Pager name="profiles" pages={pages} />}>
+    <>
+      <Group
+        title="Profiles"
+        foot={<>
+          Checked in this order: config folder rules, project folder rules, the account logged in at the time, then the
+          default. The app notes account switches while it runs.
+          {data?.tracking_since ? ` Tracking since ${numericDate(new Date(data.tracking_since * 1000))}.` : ""}
+        </>}
+      >
         <div className="ui-rows">
-          {pages.items.map((p) => <ListRow key={p} title={p} trailing={<ProfileRule ps={ps} p={p} />} onClick={() => editor.open(p)} label={`Edit ${p}`} />)}
+          {orderedProfiles(ps).map((p) => <ListRow key={p} title={p} trailing={<ProfileRule ps={ps} p={p} />} onClick={() => editor.open(p)} label={`Edit ${p}`} />)}
         </div>
         <div className="card-foot">
           <Button variant="plain" onClick={() => editor.open(null)} aria-haspopup="dialog">Add Profile…</Button>
         </div>
-      </Card>
-      <p className="ui-hint">
-        Splits usage into profiles such as Work and Personal. Checked in this order: config folder rules, project folder
-        rules, the account logged in at the time, then the default. The app notes account switches while it runs.
-        {data?.tracking_since ? ` Tracking since ${new Date(data.tracking_since * 1000).toLocaleDateString()}.` : ""}
-      </p>
+      </Group>
       {editor.dialog}
-    </div>
+    </>
   );
 }
 
@@ -334,11 +408,11 @@ function DangerZone({ data, onSaved, onError }: { data: Dataset | null; onSaved:
   if (!data?.sync.signed_in_as && !note) return null;
   return (
     <>
-      <Card title="Danger zone" className="danger-zone">
+      <Group title="Danger zone" danger>
         <Row label="Remove this device's data from sync" sub={note ?? "Deletes what this device uploaded and turns off sync here. Your local usage stays."}>
           <Button variant="destructive" onClick={() => setConfirm(true)} aria-haspopup="dialog" disabled={!data?.sync.signed_in_as}>Remove…</Button>
         </Row>
-      </Card>
+      </Group>
       <Dialog
         alert
         open={confirm}
@@ -385,7 +459,6 @@ function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError }
   const machines = data?.machines ?? [];
   const usage = useMemo(() => new Map(breakdown(data?.records ?? [], (r) => r.machine).map((b) => [b.key, b])), [data?.records]);
   const devices = useMemo(() => [...machines].sort((a, b) => Number(b.local) - Number(a.local) || b.last_sync - a.last_sync), [machines]);
-  const pages = usePages(devices, 3);
   const on = s.sync_enabled && !!signedIn;
   /** A project is already connected here, so signing in is all that's left. */
   const known = !!(s.supabase.url && s.supabase.key);
@@ -411,7 +484,7 @@ function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError }
 
   return (
     <>
-      <div className="ui-card sync-status">
+      <Card as="div" className="sync-status">
         <span className={`sync-icon${on ? " on" : ""}`} aria-hidden="true">
           <svg viewBox="0 0 20 20" className="icon"><path d="M4.2 8.5a6 6 0 0 1 10.6-2.2M15.8 11.5a6 6 0 0 1-10.6 2.2" /><path d="M15.2 3.4v3.2H12M4.8 16.6v-3.2H8" /></svg>
         </span>
@@ -424,12 +497,20 @@ function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError }
         ) : signedIn ? (
           <Button variant="primary" onClick={() => { update({ sync_enabled: true }); onSaved(true); }}>Turn On</Button>
         ) : null}
-      </div>
+      </Card>
+
+      {on && data?.sync.schema_outdated && (
+        <div className="banner" role="status">
+          Your Supabase project needs an update before skills, hooks, branches and usage resets can sync. Run
+          the new files in supabase/migrations (0003 and 0004) in its SQL editor, or set up sync again
+          with an access token. Everything else keeps syncing.
+        </div>
+      )}
 
       {devices.length > 0 && (
-        <Card title="Devices" actions={<Pager name="devices" pages={pages} />}>
+        <Group title="Devices">
           <div className="ui-rows">
-            {pages.items.map((m) => {
+            {devices.map((m) => {
               const u = usage.get(m.name);
               const stale = !m.local && m.last_sync > 0 && Date.now() / 1000 - m.last_sync > 2 * 86400;
               const laptop = /book|laptop/i.test(m.name);
@@ -450,7 +531,7 @@ function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError }
               );
             })}
           </div>
-        </Card>
+        </Group>
       )}
 
       <Dialog
@@ -471,7 +552,7 @@ function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError }
         )}
       </Dialog>
 
-      <Card title="Account">
+      <Group title="Account" foot={note ?? undefined}>
         <div className="ui-rows">
           {signedIn ? (
             <ListRow
@@ -493,7 +574,9 @@ function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError }
             </Row>
           )}
         </div>
-        {note && <p className="ui-hint">{note}</p>}
+      </Group>
+
+      <Group title="What syncs" foot="Only counts and names leave this device, to your own Supabase project.">
         <div className="privacy">
           <div className="privacy-row">
             <span className="privacy-icon out" aria-hidden="true">
@@ -517,7 +600,7 @@ function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError }
             </div>
           </div>
         </div>
-      </Card>
+      </Group>
     </>
   );
 }

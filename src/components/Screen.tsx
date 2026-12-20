@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { platform } from "../ui";
 import { SidebarIcon, MenuIcon } from "./Icons";
 
@@ -25,9 +25,22 @@ export function Screen({ title, sub, leading, controls, children, notices = true
   narrow?: boolean;
 }) {
   const shell = useContext(ShellContext);
+  // A classic scrollbar narrows the page but not the header above it: measure it so both line up.
+  const scroll = useRef<HTMLDivElement>(null);
+  const [bar, setBar] = useState(0);
+  useLayoutEffect(() => {
+    const el = scroll.current;
+    if (!el) return;
+    const measure = () => setBar(el.offsetWidth - el.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, []);
   return (
     <>
-      <header className="page-head" data-tauri-drag-region>
+      <header className="page-head" data-tauri-drag-region style={{ ["--scrollbar" as string]: `${bar}px` }}>
         {shell.collapsed && (
           <button type="button" className="sb-btn" onClick={shell.onShowSidebar} aria-label="Show sidebar" title="Show sidebar">
             {platform === "windows" ? <MenuIcon /> : <SidebarIcon />}
@@ -40,7 +53,7 @@ export function Screen({ title, sub, leading, controls, children, notices = true
         </div>
         {controls && <div className="page-controls">{controls}</div>}
       </header>
-      <div className="scroll">
+      <div className="scroll" ref={scroll}>
         <div className={`page${narrow ? " page--narrow" : ""}`}>
           {notices && shell.notices}
           {children}

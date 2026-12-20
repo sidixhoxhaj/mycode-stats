@@ -8,6 +8,7 @@ import { Screen } from "../components/Screen";
 import { useTooltip } from "../components/Charts";
 import { ChevronRightIcon } from "../components/Icons";
 import { Button, Card, Dialog, Pager, usePages } from "../ui";
+import { dateText } from "../locale";
 
 const PER_PAGE = 7;
 const DAY = 86400;
@@ -35,10 +36,11 @@ export function Insights({ data, records }: { data: Dataset | null; records: Usa
       {!recent.length ? (
         <Card title="Insights"><p className="ui-empty">No usage in the last 30 days.</p></Card>
       ) : insights.length === 0 ? (
-        <Card title="Nothing to fix right now" sub="Your last 30 days look good."><span /></Card>
+        <Card plain title="Nothing to fix right now" sub="Your last 30 days look good."><span /></Card>
       ) : (
         <>
           <Card
+            plain
             title={total < 1 ? "You could use a little less" : `You could use about ${Math.round(total)}% less`}
             sub="Estimated from your last 30 days. Pick a group to see only its insights."
           >
@@ -181,7 +183,7 @@ function WeeklyCard({ pace }: { pace: PaceView | null }) {
   const tip = useTooltip();
   if (!pace) {
     return (
-      <Card title="Weekly limit" sub="5-hour sessions and weekly limits">
+      <Card plain title="Weekly limit" sub="5-hour sessions and weekly limits">
         <p className="ui-empty">No limit readings yet. Turn on tracking on the Overview page.</p>
       </Card>
     );
@@ -193,7 +195,7 @@ function WeeklyCard({ pace }: { pace: PaceView | null }) {
   const solid = pace.line.map((p, k) => `${k ? "L" : "M"}${x(p.x).toFixed(1)},${y(p.y).toFixed(1)}`).join("");
   const over = pace.pace > 100;
   return (
-    <Card title={pace.title} sub={pace.sub}>
+    <Card plain title={pace.title} sub={pace.sub}>
       {pace.line.length > 0 && (
         <div
           className="ins-pace"
@@ -229,10 +231,10 @@ function UnusualCard({ u }: { u: UnusualDay }) {
   const [hover, setHover] = useState<number | null>(null);
   const tip = useTooltip();
   const max = Math.max(...u.bars.map((b) => b.tokens), 1);
-  const label = (ts: number) => new Date(ts * 1000).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  const label = (ts: number) => dateText(new Date(ts * 1000), { weekday: "short", month: "short", day: "numeric" });
   const sub = hover !== null ? `${label(u.bars[hover].day)} · ${fmtTokens(u.bars[hover].tokens)} tokens` : u.sub;
   return (
-    <Card title={u.title ?? "Unusual days"} sub={sub}>
+    <Card plain title={u.title ?? "Unusual days"} sub={sub}>
       <div className="ins-days" onMouseLeave={() => { setHover(null); tip.hide(); }}>
         {u.bars.map((b, k) => (
           <div
@@ -250,7 +252,7 @@ function UnusualCard({ u }: { u: UnusualDay }) {
         ))}
       </div>
       <div className="weeks-x" aria-hidden="true">
-        <span>{new Date(u.bars[0].day * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
+        <span>{dateText(new Date(u.bars[0].day * 1000), { month: "short", day: "numeric" })}</span>
         <span>Today</span>
       </div>
       {tip.node}

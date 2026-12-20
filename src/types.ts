@@ -35,6 +35,23 @@ export interface Session {
   start: number;
   end: number;
   tool_calls: Record<string, number>;
+  /** Branch most requests ran on; empty when unknown. Missing in data from older versions. */
+  git_branch?: string;
+  features?: Features;
+}
+
+/** What a session used, as name → count (ADR 0023). Empty maps are left out. */
+export interface Features {
+  skills?: Record<string, number>;
+  commands?: Record<string, number>;
+  agents?: Record<string, number>;
+  mcp?: Record<string, number>;
+  hooks?: Record<string, number>;
+  hooks_failed?: Record<string, number>;
+  effort?: Record<string, number>;
+  speed?: Record<string, number>;
+  /** "skill:check" → where it comes from, e.g. "boosq/.claude/skills", "Plugin · x", "AI Connector". */
+  sources?: Record<string, string>;
 }
 
 export interface SourceInfo {
@@ -59,6 +76,8 @@ export interface SyncStatus {
   last_push: number;
   pushed_rows: number;
   error: string | null;
+  /** The Supabase project needs migration 0003 before skills, hooks and branches sync. */
+  schema_outdated?: boolean;
 }
 
 export interface Dataset {
@@ -127,6 +146,8 @@ export interface LimitWindow {
   used_percent: number;
   /** Unix seconds of the latest reading. */
   seen_at: number;
+  /** Start, when not `resets_at` minus the window's length: a window split by a usage reset. */
+  started_at?: number;
 }
 
 export interface LimitHook {

@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { api } from "../api";
 import type { SupabaseOverview } from "../types";
-import { Button, CopyAddress } from "../ui";
+import { Button, Card, CopyAddress } from "../ui";
 import { BoltIcon, CheckIcon, ShieldIcon } from "./Icons";
 
 type Stage = "token" | "project" | "account" | "setup" | "done" | "manual";
@@ -146,7 +146,7 @@ export function SupabaseConnect({ saved, onConnected, onClose }: {
   if (stage === "token")
     return (
       <div className="sb-connect">
-        <div className="ui-card sb-token">
+        <Card as="div" className="sb-token">
           <div className="sb-token-head">
             <span className="onb-icon tint-green" aria-hidden="true"><BoltIcon /></span>
             <span className="ui-row-text">
@@ -159,15 +159,15 @@ export function SupabaseConnect({ saved, onConnected, onClose }: {
             <input className="ui-field" type="password" aria-label="Access token" placeholder="Access token (sbp_…)" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" />
             <Button type="submit" variant="primary" disabled={busy || !token.trim()}>{busy ? "Connecting…" : "Connect"}</Button>
           </form>
-        </div>
+        </Card>
         {err}
         <p className="ui-hint">For a token limited to one project, give it Database (read and write), API key secrets (read) and Project settings (read).</p>
         <h2>With the token, MyCode Stats will</h2>
-        <ul className="ui-card sb-grants">
+        <Card as="ul" className="sb-grants">
           {["Create a project, or use one you pick", "Add the tables and security rules", "Turn off public sign-ups on a project it creates", "Create your sync account"].map((g) => (
             <li key={g}><CheckIcon />{g}</li>
           ))}
-        </ul>
+        </Card>
         {actions(<button type="button" className="sb-link" onClick={() => { setError(null); setStage("manual"); }}>Already have a project? Enter its URL and key</button>)}
       </div>
     );
@@ -181,16 +181,16 @@ export function SupabaseConnect({ saved, onConnected, onClose }: {
             : "Connected. This token is for specific projects: enter the project to use."}
         </p>
         {info.orgs.length > 1 && (
-          <div className="ui-card onb-card onb-form">
+          <Card as="div" className="onb-card onb-form">
             <label>Organization
               <select className="ui-field" value={org} onChange={(e) => { setOrg(e.target.value); setPicked(NEW); }}>
                 {info.orgs.map((o) => <option key={o.slug} value={o.slug}>{o.name}</option>)}
               </select>
             </label>
-          </div>
+          </Card>
         )}
         <h2>Projects</h2>
-        <div className="ui-card onb-card" role="radiogroup" aria-label="Project">
+        <Card as="div" className="onb-card" role="radiogroup" aria-label="Project">
           {projects.map((p) => (
             <label key={p.ref} className={`sb-project${p.active ? "" : " off"}`}>
               <input type="radio" name="sb-project" checked={picked === p.ref} disabled={!p.active} onChange={() => setPicked(p.ref)} />
@@ -204,9 +204,9 @@ export function SupabaseConnect({ saved, onConnected, onClose }: {
               <span className="ui-row-text"><span>New project</span><span>A free project, set up for MyCode Stats</span></span>
             </label>
           )}
-        </div>
+        </Card>
         {!info.can_create && (
-          <form className="ui-card onb-card onb-form" onSubmit={(e) => { e.preventDefault(); if (lookup.trim()) addProject(); }}>
+          <Card as="form" className="onb-card onb-form" onSubmit={(e) => { e.preventDefault(); if (lookup.trim()) addProject(); }}>
             <label>{projects.length ? "Another project" : "Project"}
               <span className="sb-token-row">
                 <input className="ui-field" value={lookup} onChange={(e) => setLookup(e.target.value)} placeholder="https://abcd.supabase.co" aria-label="Project URL or reference" autoComplete="off" />
@@ -214,19 +214,19 @@ export function SupabaseConnect({ saved, onConnected, onClose }: {
               </span>
             </label>
             <p className="ui-hint">The project URL from Project Settings, or its dashboard link. This token can't create a new project.</p>
-          </form>
+          </Card>
         )}
         {picked === NEW && (
           <>
             <h2>New project</h2>
-            <div className="ui-card onb-card onb-form">
+            <Card as="div" className="onb-card onb-form">
               <label>Name<input className="ui-field" value={name} onChange={(e) => setName(e.target.value)} /></label>
               <label>Region
                 <select className="ui-field" value={region} onChange={(e) => setRegion(e.target.value)}>
                   {info.regions.map(([c, n]) => <option key={c} value={c}>{n}</option>)}
                 </select>
               </label>
-            </div>
+            </Card>
             <p className="ui-hint">The app makes a strong database password for the project and doesn't keep it. You won't need it.</p>
           </>
         )}
@@ -253,10 +253,10 @@ export function SupabaseConnect({ saved, onConnected, onClose }: {
             : "You sign in with this on every device. The account lives only in your own Supabase project."}
         </p>
         <p className="onb-note sb-note"><ShieldIcon />Your password and access token aren't saved in the app.</p>
-        <div className="ui-card onb-card onb-form">
+        <Card as="div" className="onb-card onb-form">
           <label>Email<input className="ui-field" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
           <label>Password<input className="ui-field" type="password" minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
-        </div>
+        </Card>
         <p className="ui-hint">Setting up another computer? Connect, pick the same project, and sign in with the same email.</p>
         {err}
         {actions(
@@ -287,12 +287,12 @@ export function SupabaseConnect({ saved, onConnected, onClose }: {
     return (
       <form className="sb-connect" onSubmit={(e) => { e.preventDefault(); signInManually(); }}>
         <p className="onb-lead">{known ? `Sign in to ${projectHost(known.url)} with the email you used before.` : "For a project that already has the MyCode Stats tables."}</p>
-        <div className="ui-card onb-card onb-form">
+        <Card as="div" className="onb-card onb-form">
           {!known && <label>Project URL<input className="ui-field" type="url" placeholder="https://your-project.supabase.co" value={manual.url} onChange={(e) => setManual({ ...manual, url: e.target.value })} required /></label>}
           {!known && <label>Publishable key<input className="ui-field" placeholder="sb_publishable_…" value={manual.key} onChange={(e) => setManual({ ...manual, key: e.target.value })} required /></label>}
           <label>Email<input className="ui-field" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
           <label>Password<input className="ui-field" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
-        </div>
+        </Card>
         {!known && <p className="ui-hint">Find the URL and key in Supabase under Project Settings → API Keys.</p>}
         {err}
         {actions(

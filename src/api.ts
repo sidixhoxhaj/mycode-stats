@@ -1,5 +1,6 @@
 import type { Dataset, LimitHook, Settings, SupabaseOverview, SupabaseProject, UpdateInfo, UpdateProgress } from "./types";
 import type { TraySummary } from "./stats";
+import type { SystemFormats } from "./locale";
 
 const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -150,3 +151,13 @@ export const api = {
     return ask(message, { title: "MyCode Stats", kind: "warning" });
   },
 };
+
+/** The OS date and time formats; null in the browser preview (it uses the browser's). */
+export async function systemFormats(): Promise<SystemFormats | null> {
+  if (!inTauri) return null;
+  try {
+    return await call<SystemFormats>("system_formats");
+  } catch {
+    return null;
+  }
+}

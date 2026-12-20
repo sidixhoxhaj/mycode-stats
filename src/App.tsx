@@ -206,7 +206,7 @@ export default function App() {
             />
           )}
           {view === "usage" && <Usage data={data} records={records} sessions={sessions} f={f} set={set} options={options} />}
-          {view === "projects" && <Projects records={records} f={f} set={set} options={options} />}
+          {view === "projects" && <Projects records={records} sessions={sessions} f={f} set={set} options={options} />}
           {view === "insights" && <Insights data={data} records={records} />}
           {view === "settings" && (
             <SettingsView
