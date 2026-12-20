@@ -70,6 +70,44 @@ pub struct Session {
     pub start: i64,
     pub end: i64,
     pub tool_calls: BTreeMap<String, u64>,
+    /// Git branch most requests ran on; empty when unknown (ADR 0023).
+    #[serde(default)]
+    pub git_branch: String,
+    #[serde(default)]
+    pub features: Features,
+}
+
+/// What a session used, as name → count. Names only: never arguments, inputs or paths (ADR 0023).
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Features {
+    /// Skill name → times run (by Claude, or loaded into a subagent).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub skills: BTreeMap<String, u64>,
+    /// Slash command the user typed, without the `/` → times.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub commands: BTreeMap<String, u64>,
+    /// Subagent type → times started.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub agents: BTreeMap<String, u64>,
+    /// MCP server → tool calls.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mcp: BTreeMap<String, u64>,
+    /// Hook event (Stop, PostToolUse…) → runs.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub hooks: BTreeMap<String, u64>,
+    /// Hook event → failed runs.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub hooks_failed: BTreeMap<String, u64>,
+    /// Effort level (low, medium, high, max…) → requests.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub effort: BTreeMap<String, u64>,
+    /// Speed other than standard (fast mode) → requests.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub speed: BTreeMap<String, u64>,
+    /// `kind:name` (e.g. `skill:check`) → where it comes from: `boosq/.claude/skills`,
+    /// `~/.claude/skills`, `Plugin · name`, `Built-in` or `AI Connector`. Never a full path.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sources: BTreeMap<String, String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -96,12 +134,17 @@ pub struct LimitWindow {
     pub tool: Tool,
     pub account: String,
     pub kind: LimitKind,
-    /// Unix seconds when the window resets (its end).
+    /// Unix seconds when the window resets (its end). For a window cut short by a usage reset,
+    /// the moment of that reset.
     pub resets_at: i64,
     /// Highest percentage (0–100) seen in this window.
     pub used_percent: f64,
     /// Unix seconds of the latest reading.
     pub seen_at: i64,
+    /// Unix seconds when the window started, when that isn't `resets_at` minus its length: the
+    /// part after a usage reset, or the part before one. 0 for an ordinary window.
+    #[serde(default)]
+    pub started_at: i64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -154,6 +197,9 @@ pub struct SyncStatus {
     pub last_push: i64,
     pub pushed_rows: usize,
     pub error: Option<String>,
+    /// The Supabase project needs migration 0003 before skills, hooks and branches sync.
+    #[serde(default)]
+    pub schema_outdated: bool,
 }
 
 /// A habit that wastes tokens, found by a fixed rule (docs/INSIGHTS.md section 6).

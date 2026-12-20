@@ -455,7 +455,11 @@ fn claude_steps_from_tool_use_and_results() {
     assert!(results.iter().any(|r| r.1), "is_error with array content");
     assert!(kinds.contains(&&StepKind::Compact));
     assert!(p.steps.iter().all(|s| s.agent.is_none()));
-    assert_eq!(p.events.len(), 2, "events repeat per line; the scanner dedupes them");
+    assert_eq!(
+        p.events.len(),
+        2,
+        "events repeat per line; the scanner dedupes them"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -466,7 +470,10 @@ fn command_labels_drop_paths_and_secrets() {
     assert_eq!(command_label("cd app && cargo test -p core"), "cargo test");
     assert_eq!(command_label("TOKEN=abc /usr/bin/git status"), "git status");
     assert_eq!(command_label("curl https://x.example/?k=secret"), "curl");
-    assert_eq!(command_label("\"C:\\tools\\node.exe\" build.js"), "node.exe");
+    assert_eq!(
+        command_label("\"C:\\tools\\node.exe\" build.js"),
+        "node.exe"
+    );
     assert_eq!(command_label("mysql -pS3cret db"), "mysql");
     assert_eq!(command_label("echo ghp_abcdefghijklmnop0123456789"), "echo");
     assert_eq!(command_label("echo hunter2 | sudo -S ls"), "echo");
@@ -483,7 +490,10 @@ fn error_and_prompt_hashes_ignore_numbers() {
         error_hash("Error at line 42, id deadbeef01"),
         error_hash("error at line 7, id 0badc0de99")
     );
-    assert_ne!(error_hash("file not found"), error_hash("permission denied"));
+    assert_ne!(
+        error_hash("file not found"),
+        error_hash("permission denied")
+    );
     assert_eq!(prompt_hash("Fix  test 3").0, prompt_hash("fix test 9").0);
     assert_eq!(prompt_hash("one two three").1, 3);
 }
@@ -511,7 +521,11 @@ fn steps_come_from_the_scan_cache_with_resumed_copies() {
         &[],
     );
     let mut scanner = Scanner::default();
-    scanner.scan("mac", &srcs, &Resolver::new(&ProfileSettings::default(), &[]));
+    scanner.scan(
+        "mac",
+        &srcs,
+        &Resolver::new(&ProfileSettings::default(), &[]),
+    );
     let files = scanner.steps(&srcs);
     assert_eq!(files.len(), 2);
     let pricing = mycode_core::pricing::Pricing::builtin();
@@ -521,7 +535,128 @@ fn steps_come_from_the_scan_cache_with_resumed_copies() {
         .filter(|i| i.kind == mycode_core::model::InsightKind::LongSession)
         .collect();
     assert_eq!(long.len(), 1);
-    assert_eq!(long[0].count, 1, "the copy adds context, not a second session");
+    assert_eq!(
+        long[0].count, 1,
+        "the copy adds context, not a second session"
+    );
     assert!(found.iter().map(|i| i.share).sum::<f64>() <= 100.0);
     let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn session_features_are_counted_once_and_keep_names_only() {
+    let root = tmp("features");
+    let proj = root.join("projects").join("-Users-me-code-app");
+    fs::create_dir_all(&proj).unwrap();
+    let base = r#""sessionId":"s1","cwd":"/Users/me/code/app","isSidechain":false"#;
+    let req = |msg: &str, ts: &str, branch: &str, extra: &str, blocks: &str| {
+        format!(
+            r#"{{"type":"assistant",{base},"uuid":"u-{msg}","timestamp":"{ts}","requestId":"r-{msg}","gitBranch":"{branch}","effort":"medium"{extra},"message":{{"id":"{msg}","model":"claude-sonnet-4-5-20250929","content":[{blocks}],"usage":{{"input_tokens":10,"output_tokens":20,"speed":"standard"}}}}}}"#
+        )
+    };
+    let lines = [
+        // Typed command with arguments: only the name is kept.
+        format!(
+            r#"{{"type":"user",{base},"uuid":"u1","timestamp":"2026-01-05T09:00:00Z","message":{{"role":"user","content":"<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>secret-arg</command-args>"}}}}"#
+        ),
+        // A skill loaded into a subagent arrives as a hidden command: a skill, not a command.
+        format!(
+            r#"{{"type":"user","sessionId":"s1","cwd":"/Users/me/code/app","isSidechain":true,"agentId":"a1","isMeta":true,"uuid":"u2","timestamp":"2026-01-05T09:00:01Z","message":{{"role":"user","content":[{{"type":"text","text":"<command-name>ios-hig</command-name><skill-format>true</skill-format> skill body"}}]}}}}"#
+        ),
+        req(
+            "m1",
+            "2026-01-05T09:00:02Z",
+            "main",
+            "",
+            r#"{"type":"tool_use","id":"t1","name":"Skill","input":{"skill":"check","args":"secret"}},{"type":"tool_use","id":"t2","name":"Agent","input":{"subagent_type":"ios-dev","prompt":"secret"}},{"type":"tool_use","id":"t3","name":"mcp__claude_ai_Supabase__execute_sql","input":{}}"#,
+        ),
+        // Same request split over a second line: counts once.
+        req("m1", "2026-01-05T09:00:03Z", "main", "", r#"{"type":"text","text":"x"}"#),
+        req("m2", "2026-01-05T09:01:00Z", "main", r#","effort":"max""#, r#"{"type":"text","text":"x"}"#),
+        req("m3", "2026-01-05T09:02:00Z", "feat/login", "", r#"{"type":"text","text":"x"}"#),
+        req("m4", "2026-01-05T09:03:00Z", "bad branch name", "", r#"{"type":"text","text":"x"}"#),
+        req("m5", "2026-01-05T09:03:10Z", "/Users/me/secret", "", r#"{"type":"tool_use","id":"t4","name":"Agent","input":{"subagent_type":"has spaces"}}"#),
+        req("m6", "2026-01-05T09:03:20Z", "a/../b", "", r#"{"type":"text","text":"x"}"#),
+        // A command tag pasted into a prompt is not a typed command.
+        format!(
+            r#"{{"type":"user",{base},"uuid":"u8","timestamp":"2026-01-05T09:03:30Z","message":{{"role":"user","content":"look at <command-name>/pasted</command-name>"}}}}"#
+        ),
+        format!(
+            r#"{{"type":"system",{base},"subtype":"stop_hook_summary","uuid":"u3","timestamp":"2026-01-05T09:04:00Z","hookCount":2,"hookInfos":[{{"command":"/secret/path.sh"}}],"hookErrors":["boom"],"failedHookErrorIndexes":[]}}"#
+        ),
+        format!(
+            r#"{{"type":"attachment",{base},"uuid":"u4","timestamp":"2026-01-05T09:05:00Z","attachment":{{"type":"hook_success","hookEvent":"PostToolUse","exitCode":0,"command":"/secret/path.sh"}}}}"#
+        ),
+        // Same hook run, its extra context: not a second run.
+        format!(
+            r#"{{"type":"attachment",{base},"uuid":"u5","timestamp":"2026-01-05T09:05:00Z","attachment":{{"type":"hook_additional_context","hookEvent":"PostToolUse"}}}}"#
+        ),
+        // Stop hooks come from the summary only.
+        format!(
+            r#"{{"type":"attachment",{base},"uuid":"u6","timestamp":"2026-01-05T09:05:01Z","attachment":{{"type":"hook_success","hookEvent":"Stop","exitCode":0}}}}"#
+        ),
+        format!(
+            r#"{{"type":"attachment",{base},"uuid":"u7","timestamp":"2026-01-05T09:05:02Z","attachment":{{"type":"hook_non_blocking_error","hookEvent":"PreToolUse","exitCode":1}}}}"#
+        ),
+        "not json".to_string(),
+    ]
+    .join("\n");
+    fs::write(proj.join("s1.jsonl"), &lines).unwrap();
+    // A resumed session copies the lines into a new file.
+    fs::write(proj.join("s1-resumed.jsonl"), &lines).unwrap();
+
+    let srcs = discover(
+        false,
+        &[DirSetting {
+            path: root.to_string_lossy().into(),
+            label: Some("work".into()),
+        }],
+        &[],
+    );
+    let local = Scanner::default().scan(
+        "mac",
+        &srcs,
+        &Resolver::new(&ProfileSettings::default(), &[]),
+    );
+    assert_eq!(local.sessions.len(), 1);
+    let s = &local.sessions[0];
+    let f = &s.features;
+    let map = |pairs: &[(&str, u64)]| {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), *v))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    assert_eq!(f.skills, map(&[("check", 1), ("ios-hig", 1)]));
+    assert_eq!(f.commands, map(&[("model", 1)]));
+    assert_eq!(f.agents, map(&[("ios-dev", 1), ("other", 1)]));
+    assert_eq!(f.mcp, map(&[("claude_ai_Supabase", 1)]));
+    assert_eq!(
+        f.hooks,
+        map(&[("PostToolUse", 1), ("PreToolUse", 1), ("Stop", 2)])
+    );
+    assert_eq!(f.hooks_failed, map(&[("PreToolUse", 1), ("Stop", 1)]));
+    assert_eq!(f.effort, map(&[("max", 1), ("medium", 5)]));
+    assert!(f.speed.is_empty(), "standard speed is not stored");
+    assert_eq!(
+        s.git_branch, "main",
+        "two requests on main, one on feat/login"
+    );
+
+    let json = serde_json::to_string(s).unwrap();
+    for secret in [
+        "secret",
+        "/secret/path.sh",
+        "boom",
+        "bad branch",
+        "pasted",
+        "has spaces",
+        "..",
+    ] {
+        assert!(!json.contains(secret), "{secret} leaked");
+    }
+    // Old sync caches without the new fields still load.
+    let old = r#"{"machine":"m","tool":"claude-code","account":"a","project":"p","project_path":"","session_id":"s","start":0,"end":0,"tool_calls":{}}"#;
+    let s: mycode_core::model::Session = serde_json::from_str(old).unwrap();
+    assert!(s.git_branch.is_empty() && s.features == Default::default());
 }

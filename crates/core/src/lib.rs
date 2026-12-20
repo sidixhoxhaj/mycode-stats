@@ -2,6 +2,7 @@ pub mod history;
 pub mod insights;
 pub mod limits;
 pub mod model;
+pub mod origins;
 pub mod parse;
 pub mod pricing;
 pub mod profiles;
@@ -15,7 +16,7 @@ use model::*;
 use parse::{FileParse, LimitSample};
 use pricing::{Match, Pricing};
 pub use profiles::Resolver;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -33,6 +34,7 @@ pub use sources::{DirSetting, Source};
 #[derive(Default)]
 pub struct Scanner {
     cache: HashMap<PathBuf, (u64, Option<SystemTime>, Arc<FileParse>)>,
+    origins: origins::Origins,
 }
 
 pub fn machine_name() -> String {
@@ -121,6 +123,8 @@ impl Scanner {
         let mut infos = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
         let mut seen_calls: HashSet<String> = HashSet::new();
+        let mut seen_marks: HashSet<String> = HashSet::new();
+        let mut branches: HashMap<(Tool, String, String), BTreeMap<String, u64>> = HashMap::new();
         let mut live: HashSet<PathBuf> = HashSet::new();
         let mut limit_windows: Vec<LimitWindow> = Vec::new();
 
@@ -166,6 +170,7 @@ impl Scanner {
                     resets_at: s.resets_at,
                     used_percent: s.used_percent,
                     seen_at: s.ts,
+                    started_at: 0,
                 }),
             );
 
@@ -226,6 +231,8 @@ impl Scanner {
                         start: *start,
                         end: *end,
                         tool_calls: Default::default(),
+                        git_branch: String::new(),
+                        features: Default::default(),
                     },
                 );
                 who.insert(sid.clone(), (account, profile));
@@ -271,9 +278,43 @@ impl Scanner {
                         *s.tool_calls.entry(c.name.clone()).or_default() += 1;
                     }
                 }
+                for m in &p.marks {
+                    if let Some(k) = &m.dedupe {
+                        if !seen_marks.insert(format!("{root_key}:{:?}:{k}", m.kind)) {
+                            continue;
+                        }
+                    }
+                    let sk = (src.tool, root_key.clone(), m.session_id.clone());
+                    if m.kind == parse::MarkKind::Branch {
+                        *branches
+                            .entry(sk)
+                            .or_default()
+                            .entry(m.name.clone())
+                            .or_default() += m.count;
+                        continue;
+                    }
+                    if let Some(s) = sessions.get_mut(&sk) {
+                        add_mark(&mut s.features, m);
+                    }
+                }
             }
         }
         self.cache.retain(|k, _| live.contains(k));
+        for (k, s) in sessions.iter_mut() {
+            // The branch most requests ran on; ties go to the first name.
+            if let Some(b) = branches.get(k) {
+                let best = b.values().copied().max().unwrap_or(0);
+                if let Some((name, _)) = b.iter().find(|(_, n)| **n == best) {
+                    s.git_branch = name.clone();
+                }
+            }
+            s.features.mcp = mcp_servers(&s.tool_calls);
+            if k.0 == Tool::ClaudeCode {
+                let root = PathBuf::from(&k.1);
+                s.features.sources =
+                    feature_sources(&mut self.origins, &root, &s.project_path, &s.features);
+            }
+        }
 
         let records = agg
             .into_iter()
@@ -313,6 +354,63 @@ impl Scanner {
             limits: limit_windows,
         }
     }
+}
+
+fn add_mark(f: &mut Features, m: &parse::Mark) {
+    use parse::MarkKind::*;
+    let map = match m.kind {
+        Skill => &mut f.skills,
+        Command => &mut f.commands,
+        Agent => &mut f.agents,
+        Hook => &mut f.hooks,
+        HookFailed => &mut f.hooks_failed,
+        Effort => &mut f.effort,
+        Speed => &mut f.speed,
+        Branch => return,
+    };
+    *map.entry(m.name.clone()).or_default() += m.count;
+}
+
+/// Where each skill, command, agent, MCP server and hook of a session comes from.
+fn feature_sources(
+    o: &mut origins::Origins,
+    root: &std::path::Path,
+    cwd: &str,
+    f: &Features,
+) -> BTreeMap<String, String> {
+    use origins::Kind;
+    let mut out = BTreeMap::new();
+    for (kind, map) in [
+        (Kind::Skill, &f.skills),
+        (Kind::Command, &f.commands),
+        (Kind::Agent, &f.agents),
+        (Kind::Mcp, &f.mcp),
+        (Kind::Hook, &f.hooks),
+    ] {
+        for name in map.keys() {
+            out.insert(
+                format!("{}:{name}", kind.key()),
+                o.of(root, cwd, kind, name),
+            );
+        }
+    }
+    out
+}
+
+/// MCP server → calls, from tool names like `mcp__<server>__<tool>`.
+pub fn mcp_servers(tool_calls: &BTreeMap<String, u64>) -> BTreeMap<String, u64> {
+    let mut out = BTreeMap::new();
+    for (name, n) in tool_calls {
+        if let Some(server) = name
+            .strip_prefix("mcp__")
+            .and_then(|r| r.split_once("__"))
+            .map(|(s, _)| s)
+            .filter(|s| parse::plain_word(s))
+        {
+            *out.entry(server.to_string()).or_default() += n;
+        }
+    }
+    out
 }
 
 /// Fills in `cost` and returns (estimated, unpriced) model names.

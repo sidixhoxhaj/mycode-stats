@@ -21,27 +21,136 @@ fn same_window(a: i64, b: i64) -> bool {
     (a - b).abs() < 15 * 60
 }
 
-/// Adds readings to `windows`, one entry per tool/account/kind/reset time, keeping the peak.
+/// Length of a window that runs its full course.
+pub fn window_secs(kind: LimitKind) -> i64 {
+    match kind {
+        LimitKind::Session => 5 * 3600,
+        LimitKind::Week => 7 * 86400,
+    }
+}
+
+/// When a window started: its own start if it has one, else its end minus its length.
+pub fn start_of(w: &LimitWindow) -> i64 {
+    if w.started_at > 0 {
+        w.started_at
+    } else {
+        w.resets_at - window_secs(w.kind)
+    }
+}
+
+/// A newer reading this much lower than the window's peak (and at most half of it) means the
+/// provider reset the usage early. Inside one window the percentage only goes up.
+const RESET_DROP: f64 = 15.0;
+
+fn is_reset(peak: f64, now: f64) -> bool {
+    now <= peak - RESET_DROP && now <= peak / 2.0
+}
+
+fn same_key(a: &LimitWindow, b: &LimitWindow) -> bool {
+    a.tool == b.tool && a.account == b.account && a.kind == b.kind
+}
+
+/// Ends `w` at `at`: the part before a usage reset keeps its start and its peak.
+fn cut(w: &mut LimitWindow, at: i64) {
+    w.started_at = start_of(w);
+    w.resets_at = at;
+}
+
+/// Adds readings to `windows`, one entry per tool/account/kind/window, keeping each window's peak.
+///
+/// A usage reset (the provider sets use back to 0 before the window ends) splits a window in two:
+/// the part before ends at the reset and keeps its peak; the part after starts there. Both the
+/// "same reset time" and the "new window" kind of reset are handled, readings may come in any
+/// order, and merging the same windows again changes nothing.
 pub fn merge(windows: &mut Vec<LimitWindow>, new: impl IntoIterator<Item = LimitWindow>) {
+    let mut new: Vec<LimitWindow> = new.into_iter().collect();
+    new.sort_by_key(|n| (n.seen_at, n.started_at));
     for n in new {
-        let found = windows.iter_mut().find(|w| {
-            w.tool == n.tool
-                && w.account == n.account
-                && w.kind == n.kind
-                && same_window(w.resets_at, n.resets_at)
-        });
-        match found {
-            Some(w) => {
-                w.used_percent = w.used_percent.max(n.used_percent);
-                if n.seen_at >= w.seen_at {
-                    w.seen_at = n.seen_at;
-                    w.resets_at = n.resets_at;
-                }
+        // A part must end after it starts; anything else is a broken (e.g. synced) row.
+        if n.started_at > 0 && n.started_at >= n.resets_at {
+            continue;
+        }
+        merge_one(windows, n, 0);
+    }
+    // Cutting can leave two copies of one part (e.g. from another device): keep one.
+    let mut out: Vec<LimitWindow> = Vec::with_capacity(windows.len());
+    for w in windows.drain(..) {
+        match out.iter_mut().find(|o| {
+            same_key(o, &w) && same_window(o.resets_at, w.resets_at) && same_window(start_of(o), start_of(&w))
+        }) {
+            Some(o) => {
+                o.used_percent = o.used_percent.max(w.used_percent);
+                o.seen_at = o.seen_at.max(w.seen_at);
             }
-            None => windows.push(n),
+            None => out.push(w),
+        }
+    }
+    *windows = out;
+}
+
+fn merge_one(windows: &mut Vec<LimitWindow>, mut n: LimitWindow, depth: u8) {
+    let n_start = start_of(&n);
+
+    // A reset that started a new window: the window still running then ends where this one starts.
+    for w in windows.iter_mut() {
+        if same_key(w, &n)
+            && !same_window(w.resets_at, n.resets_at)
+            && n_start > start_of(w) + SLACK
+            && n_start < w.resets_at - SLACK
+            && w.seen_at <= n_start + SLACK
+        {
+            cut(w, n_start);
+        }
+    }
+
+    // The part of this window that is running latest, if we have it.
+    let Some(i) = windows
+        .iter()
+        .enumerate()
+        .filter(|(_, w)| same_key(w, &n) && same_window(w.resets_at, n.resets_at))
+        .max_by_key(|(_, w)| start_of(w))
+        .map(|(i, _)| i)
+    else {
+        windows.push(n);
+        return;
+    };
+    let w_start = start_of(&windows[i]);
+    // A plain reading (no start of its own) belongs to the part running when it was taken.
+    let later = n.started_at > 0 && n_start > w_start + SLACK;
+    let earlier = if n.started_at > 0 { n_start + SLACK < w_start } else { n.seen_at + SLACK < w_start };
+
+    if later {
+        // `n` is the part after a reset we hadn't seen yet: end the earlier part there.
+        cut(&mut windows[i], n_start);
+        windows.push(n);
+    } else if earlier {
+        // `n` holds the part before a reset we already split at `w_start`: end it there too.
+        // If that changes nothing (it already ends there), keep it as it is: the clean-up pass
+        // joins it with its twin. The depth cap is a second guard against looping.
+        if same_window(n.resets_at, w_start) || depth >= 4 {
+            windows.push(n);
+            return;
+        }
+        cut(&mut n, w_start);
+        merge_one(windows, n, depth + 1);
+    } else if n.seen_at > windows[i].seen_at && is_reset(windows[i].used_percent, n.used_percent) {
+        // Use fell back: the provider reset it. The reset happened by this reading.
+        let at = n.seen_at;
+        cut(&mut windows[i], at);
+        n.started_at = at;
+        windows.push(n);
+    } else {
+        let w = &mut windows[i];
+        w.used_percent = w.used_percent.max(n.used_percent);
+        if n.seen_at >= w.seen_at {
+            w.seen_at = n.seen_at;
+            w.resets_at = n.resets_at;
         }
     }
 }
+
+/// Readings of one window can be this far apart in time and still mean the same moment.
+const SLACK: i64 = 15 * 60;
 
 /// Reads the latest Claude Code status line input saved in `root`. The reading time is the
 /// file's modification time. Returns nothing if the file is missing or half-written.
@@ -184,4 +293,116 @@ pub fn set_hook(root: &Path, on: bool) -> Result<(), String> {
     let tmp = path.with_extension("json.mycode-stats.tmp");
     std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Tool;
+
+    const H: i64 = 3600;
+    const D: i64 = 86400;
+    /// A week that runs from day 0 to day 7.
+    const END: i64 = 100 * D + 7 * D;
+
+    fn read(resets_at: i64, used: f64, seen: i64) -> LimitWindow {
+        LimitWindow {
+            tool: Tool::ClaudeCode,
+            account: "a".into(),
+            kind: LimitKind::Week,
+            resets_at,
+            used_percent: used,
+            seen_at: seen,
+            started_at: 0,
+        }
+    }
+    fn day(d: i64) -> i64 {
+        100 * D + d * D
+    }
+    /// (start, end, peak) of each window, oldest first.
+    fn parts(ws: &[LimitWindow]) -> Vec<(i64, i64, f64)> {
+        let mut v: Vec<_> = ws.iter().map(|w| (start_of(w), w.resets_at, w.used_percent)).collect();
+        v.sort_by_key(|p| p.0);
+        v
+    }
+
+    #[test]
+    fn an_ordinary_week_keeps_its_peak() {
+        let mut ws = vec![];
+        merge(&mut ws, [read(END, 10.0, day(1)), read(END, 40.0, day(3)), read(END + 30, 38.0, day(4))]);
+        assert_eq!(parts(&ws), vec![(END + 30 - 7 * D, END + 30, 40.0)]);
+    }
+
+    #[test]
+    fn a_reset_with_the_same_reset_time_splits_the_week() {
+        let mut ws = vec![];
+        // 85% by day 3, then the provider resets use; it climbs again to 30%.
+        merge(&mut ws, [read(END, 85.0, day(3)), read(END, 2.0, day(4)), read(END, 30.0, day(6))]);
+        assert_eq!(parts(&ws), vec![(END - 7 * D, day(4), 85.0), (day(4), END, 30.0)]);
+    }
+
+    #[test]
+    fn a_reset_that_starts_a_new_week_ends_the_old_one() {
+        let mut ws = vec![];
+        let new_end = day(4) + 7 * D;
+        merge(&mut ws, [read(END, 85.0, day(3)), read(new_end, 5.0, day(4) + H)]);
+        assert_eq!(parts(&ws), vec![(END - 7 * D, day(4), 85.0), (day(4), new_end, 5.0)]);
+    }
+
+    #[test]
+    fn readings_in_any_order_and_merged_again_give_the_same_parts() {
+        let all = [read(END, 85.0, day(3)), read(END, 2.0, day(4)), read(END, 30.0, day(6)), read(END, 60.0, day(2))];
+        let mut a = vec![];
+        merge(&mut a, all.clone());
+        // A batch is sorted by reading time first, so its order doesn't matter.
+        let mut b = vec![];
+        merge(&mut b, all.iter().rev().cloned());
+        let want = vec![(END - 7 * D, day(4), 85.0), (day(4), END, 30.0)];
+        assert_eq!(parts(&a), want);
+        assert_eq!(parts(&b), want);
+        // Saved history merged with a fresh scan of the same logs: nothing changes.
+        let before = parts(&a);
+        let again = a.clone();
+        merge(&mut a, again);
+        assert_eq!(parts(&a), before);
+    }
+
+    #[test]
+    fn an_unsplit_copy_from_another_device_joins_the_part_before_the_reset() {
+        let mut ws = vec![];
+        merge(&mut ws, [read(END, 85.0, day(3)), read(END, 2.0, day(4))]);
+        // The other device only saw the week before the reset.
+        merge(&mut ws, [read(END, 90.0, day(3) + H)]);
+        assert_eq!(parts(&ws), vec![(END - 7 * D, day(4), 90.0), (day(4), END, 2.0)]);
+    }
+
+    #[test]
+    fn an_old_copy_meeting_a_tiny_part_does_not_loop() {
+        // Two resets a second apart leave a part one second long; then an older copy of the
+        // week arrives with its own start (from history or a synced row). This used to recurse
+        // until the stack overflowed.
+        let mut ws = vec![];
+        let t = day(3);
+        merge(&mut ws, [read(END, 85.0, day(2)), read(END, 40.0, t), read(END, 10.0, t + 1)]);
+        let mut old = read(END, 90.0, day(3));
+        old.started_at = day(1);
+        merge(&mut ws, [old]);
+        assert!(!ws.is_empty() && ws.len() <= 4);
+    }
+
+    #[test]
+    fn a_broken_part_is_ignored() {
+        let mut ws = vec![];
+        let mut bad = read(END, 50.0, day(1));
+        bad.started_at = END + 1;
+        merge(&mut ws, [bad]);
+        assert!(ws.is_empty());
+    }
+
+    #[test]
+    fn small_dips_and_the_next_week_are_not_resets() {
+        let mut ws = vec![];
+        merge(&mut ws, [read(END, 40.0, day(3)), read(END, 33.0, day(4)), read(END + 7 * D, 3.0, END + H)]);
+        assert_eq!(parts(&ws), vec![(END - 7 * D, END, 40.0), (END, END + 7 * D, 3.0)]);
+    }
 }

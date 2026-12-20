@@ -143,6 +143,8 @@ mod tests {
             start: 0,
             end: 0,
             tool_calls: Default::default(),
+            git_branch: String::new(),
+            features: Default::default(),
         }
     }
 

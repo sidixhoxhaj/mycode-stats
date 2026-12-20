@@ -51,6 +51,10 @@ pub struct SyncCache {
     /// Like `last_updated`, for the limits table.
     #[serde(default)]
     pub limits_updated: String,
+    /// The project's `mycode_sessions` lacks the ADR 0023 columns: sessions are pushed without
+    /// them until its schema is updated.
+    #[serde(default)]
+    pub schema_outdated: bool,
 }
 
 fn agent() -> ureq::Agent {
@@ -190,7 +194,42 @@ fn session_row(s: &Session) -> Value {
         "machine": s.machine, "tool": tool_str(s.tool), "account": s.account, "profile": s.profile,
         "session_id": s.session_id, "project": s.project,
         "started_at": s.start, "ended_at": s.end, "tool_calls": s.tool_calls,
+        "git_branch": s.git_branch, "features": s.features,
     })
+}
+
+/// Columns added by migration 0003 (ADR 0023).
+const NEW_SESSION_COLUMNS: [&str; 2] = ["git_branch", "features"];
+
+/// A session row for a project whose schema predates migration 0003.
+fn without_new_columns(mut row: Value) -> Value {
+    if let Some(o) = row.as_object_mut() {
+        for c in NEW_SESSION_COLUMNS {
+            o.remove(c);
+        }
+    }
+    row
+}
+
+/// PostgREST's answer when a row names a column the table doesn't have.
+fn is_missing_column(e: &str) -> bool {
+    (e.contains("PGRST204") || e.contains("column"))
+        && NEW_SESSION_COLUMNS.iter().any(|c| e.contains(c))
+}
+
+/// Column added to `mycode_limits` by migration 0004 (usage resets).
+const NEW_LIMIT_COLUMN: &str = "started_at";
+
+/// A limit row for a project whose schema predates migration 0004.
+fn limit_without_start(mut row: Value) -> Value {
+    if let Some(o) = row.as_object_mut() {
+        o.remove(NEW_LIMIT_COLUMN);
+    }
+    row
+}
+
+fn is_missing_limit_column(e: &str) -> bool {
+    (e.contains("PGRST204") || e.contains("column")) && e.contains(NEW_LIMIT_COLUMN)
 }
 
 fn kind_str(k: LimitKind) -> &'static str {
@@ -223,6 +262,7 @@ fn limit_row(machine: &str, w: &LimitWindow) -> Value {
     json!({
         "machine": machine, "tool": tool_str(w.tool), "account": w.account, "kind": kind_str(w.kind),
         "resets_at": w.resets_at, "used_percent": w.used_percent.clamp(0.0, 100.0), "seen_at": w.seen_at,
+        "started_at": w.started_at,
     })
 }
 
@@ -252,6 +292,33 @@ impl Api<'_> {
                 .map_err(err)?;
         }
         Ok(())
+    }
+
+    /// Whether `mycode_sessions` has the ADR 0023 columns. Asks for no rows.
+    fn has_new_session_columns(&self) -> Result<bool, String> {
+        Ok(self.has_columns("mycode_sessions", &NEW_SESSION_COLUMNS.join(","))?
+            && self.has_columns("mycode_limits", NEW_LIMIT_COLUMN)?)
+    }
+
+    /// Whether `table` has these columns (comma-separated). Asks for no rows.
+    fn has_columns(&self, table: &str, columns: &str) -> Result<bool, String> {
+        let url = format!("{}/rest/v1/{table}?select={columns}&limit=0", self.cfg.base());
+        match agent()
+            .get(&url)
+            .set("apikey", self.cfg.key.trim())
+            .set("Authorization", &format!("Bearer {}", self.token))
+            .call()
+        {
+            Ok(_) => Ok(true),
+            Err(e) => {
+                let e = err(e);
+                if is_missing_column(&e) || is_missing_limit_column(&e) || e.contains("42703") {
+                    Ok(false)
+                } else {
+                    Err(e)
+                }
+            }
+        }
     }
 
     fn select_all(&self, table: &str, filter: &str) -> Result<Vec<Value>, String> {
@@ -334,6 +401,11 @@ pub fn sync(
     let mut pushed = 0;
     let machine = upload.as_ref().map(|u| u.machine.to_string());
     if let Some(up) = &upload {
+        // After the project's schema is updated, push every session again with the new columns.
+        if cache.schema_outdated && api.has_new_session_columns()? {
+            cache.schema_outdated = false;
+            cache.pushed.retain(|k, _| !k.starts_with("s:") && !k.starts_with("l:"));
+        }
         // Push only rows that changed since the last push.
         let mut changed_records = Vec::new();
         let mut new_hashes = Vec::new();
@@ -359,11 +431,19 @@ pub fn sync(
             "user_id,machine,tool,account,profile,session_id,project,model,subagent,hour",
             &changed_records,
         )?;
-        api.upsert(
-            "mycode_sessions",
-            "user_id,machine,tool,account,session_id",
-            &changed_sessions,
-        )?;
+        let conflict = "user_id,machine,tool,account,session_id";
+        let legacy = |rows: &[Value]| -> Vec<Value> {
+            rows.iter().cloned().map(without_new_columns).collect()
+        };
+        if cache.schema_outdated {
+            api.upsert("mycode_sessions", conflict, &legacy(&changed_sessions))?;
+        } else if let Err(e) = api.upsert("mycode_sessions", conflict, &changed_sessions) {
+            if !is_missing_column(&e) {
+                return Err(e);
+            }
+            cache.schema_outdated = true;
+            api.upsert("mycode_sessions", conflict, &legacy(&changed_sessions))?;
+        }
         let mut changed_limits = Vec::new();
         for w in up.limits {
             let row = limit_row(up.machine, w);
@@ -373,11 +453,19 @@ pub fn sync(
                 new_hashes.push((k, h));
             }
         }
-        api.upsert(
-            "mycode_limits",
-            "user_id,machine,tool,account,kind,resets_at",
-            &changed_limits,
-        )?;
+        let conflict = "user_id,machine,tool,account,kind,resets_at";
+        let legacy = |rows: &[Value]| -> Vec<Value> {
+            rows.iter().cloned().map(limit_without_start).collect()
+        };
+        if cache.schema_outdated {
+            api.upsert("mycode_limits", conflict, &legacy(&changed_limits))?;
+        } else if let Err(e) = api.upsert("mycode_limits", conflict, &changed_limits) {
+            if !is_missing_limit_column(&e) {
+                return Err(e);
+            }
+            cache.schema_outdated = true;
+            api.upsert("mycode_limits", conflict, &legacy(&changed_limits))?;
+        }
         api.upsert(
             "mycode_machines",
             "user_id,machine",
@@ -443,6 +531,8 @@ pub fn sync(
             start: i(&row["started_at"]),
             end: i(&row["ended_at"]),
             tool_calls: serde_json::from_value(row["tool_calls"].clone()).unwrap_or_default(),
+            git_branch: st(&row["git_branch"]),
+            features: serde_json::from_value(row["features"].clone()).unwrap_or_default(),
         };
         latest = latest.max(st(&row["updated_at"]));
         cache.sessions.insert(session_key(&s), s);
@@ -475,6 +565,7 @@ pub fn sync(
                 .unwrap_or(0.0)
                 .clamp(0.0, 100.0),
             seen_at: i(&row["seen_at"]),
+            started_at: row["started_at"].as_i64().unwrap_or(0),
         };
         latest = latest.max(st(&row["updated_at"]));
         cache.limits.insert(limit_key(&st(&row["machine"]), &w), w);
@@ -565,4 +656,25 @@ pub fn push_settings(
         .map(|s| json!({ "key": s.key, "value": s.value, "changed_at": s.changed_at }))
         .collect();
     api.upsert("mycode_settings", "user_id,key", &rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_schema_is_detected_and_rows_drop_the_new_columns() {
+        let missing = "Supabase error 400: Could not find the 'features' column of 'mycode_sessions' in the schema cache";
+        assert!(is_missing_column(missing));
+        assert!(is_missing_column(
+            "Supabase error 400: column mycode_sessions.git_branch does not exist"
+        ));
+        assert!(!is_missing_column("Supabase error 401: JWT expired"));
+        assert!(!is_missing_column("Network error: timed out"));
+
+        let row =
+            json!({ "session_id": "s", "tool_calls": {}, "git_branch": "main", "features": {} });
+        let old = without_new_columns(row);
+        assert_eq!(old, json!({ "session_id": "s", "tool_calls": {} }));
+    }
 }
