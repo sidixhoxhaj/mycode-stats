@@ -1,3 +1,6 @@
+/// OS date and time formats for the UI.
+mod formats;
+
 use mycode_core::history::{self, History};
 use mycode_core::limits::{self, HookState};
 use mycode_core::model::{Dataset, LimitWindow, MachineInfo, SyncStatus, Tool};
@@ -804,6 +807,7 @@ fn collect(app: &AppHandle, state: &AppState, do_sync: bool) -> Dataset {
                 }
                 Err(e) => status.error = Some(e),
             }
+            status.schema_outdated = cache.schema_outdated;
             let _ = write_private(
                 &cache_path,
                 &serde_json::to_string(&cache).unwrap_or_default(),
@@ -1346,6 +1350,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
+            formats::system_formats,
             app_info,
             get_settings,
             save_settings,
