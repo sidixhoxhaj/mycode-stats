@@ -14,8 +14,9 @@ Only when sync is turned on, and only to the Supabase project set in Settings:
 | Project folder **name** (e.g. `boosq`) | Full paths (`project_path` stays local; a folder rule typed as a path outside home is sent as typed) |
 | Session id, start and end time | File contents, diffs |
 | Tool-call counts by tool name | Your Claude/Codex tokens or `auth.json` |
+| Per session: names and counts of skills, typed slash commands, subagent types, MCP servers, hook events (runs, failures), effort levels and speed (fast mode); where each of them comes from as a short label (`boosq/.claude/skills`, `~/.claude/skills`, `Plugin · name`, `Built-in`, `AI Connector`); the main git branch name, which can hint at client or ticket names (ADR 0023) | Command arguments, hook commands and output, skill and agent prompts |
 | Account email, profile name, machine name, OS | Keys, the login session, other settings |
-| Plan limits: percentage used and reset time | The status line input the limits come from |
+| Plan limits: percentage used, start and reset time | The status line input the limits come from |
 | Profiles: names, default, rules (folder rules inside your home folder as `~/…`) | The home folder part of any path |
 | Added folders inside your home folder, as a path from `~`, with their label | Added folders outside your home folder |
 

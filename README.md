@@ -143,6 +143,7 @@ Browser preview with sample data (no Tauri needed):
 ```sh
 python3 scripts/make-demo-logs.py /tmp/demo-home
 HOME=/tmp/demo-home cargo run -p mycode-core --bin mycode-stats-cli -- --json --offline > public/demo.json
+python3 scripts/make-demo-logs.py --add-history public/demo.json   # past Claude Code weeks
 npm run dev              # open http://localhost:1420
                          # add ?platform=windows or ?platform=linux for the other skins,
                          # ?onboarding=1 for the first-run setup
