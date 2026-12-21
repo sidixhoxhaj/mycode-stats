@@ -906,6 +906,8 @@ struct TraySummary {
     /// Unix seconds when the numbers were read.
     updated: i64,
     accounts: Vec<TrayAccount>,
+    /// A weekly-limit warning, when you're close to the limit or over pace.
+    pace: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -928,7 +930,7 @@ static TRAY_SUMMARY: Mutex<Option<TraySummary>> = Mutex::new(None);
 
 /// Linux trays (AppIndicator) only show native menus; macOS and Windows get the popover.
 const TRAY_POPOVER: bool = cfg!(any(target_os = "macos", target_os = "windows"));
-const POPOVER_WIDTH: f64 = 316.0;
+const POPOVER_WIDTH: f64 = 360.0;
 
 fn tray_menu<R: tauri::Runtime, M: Manager<R>>(
     app: &M,
@@ -953,6 +955,9 @@ fn tray_menu<R: tauri::Runtime, M: Manager<R>>(
         None => menu.append(&info("Loading…".into())?)?,
         Some(s) => {
             menu.append(&info(format!("Today: {} tokens, all devices", s.today))?)?;
+            if let Some(p) = &s.pace {
+                menu.append(&info(p.clone())?)?;
+            }
             if !s.accounts.is_empty() {
                 menu.append(&PredefinedMenuItem::separator(app)?)?;
                 menu.append(&MenuItem::with_id(
@@ -987,13 +992,6 @@ fn tray_menu<R: tauri::Runtime, M: Manager<R>>(
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
-        "settings",
-        "Settings",
-        true,
-        None::<&str>,
-    )?)?;
-    menu.append(&MenuItem::with_id(
-        app,
         "quit",
         "Quit MyCode Stats",
         true,
@@ -1005,6 +1003,11 @@ fn tray_menu<R: tauri::Runtime, M: Manager<R>>(
 /// Updates the menu bar with the latest numbers.
 #[tauri::command]
 fn set_tray_summary(app: AppHandle, summary: TraySummary) -> Result<(), String> {
+    // macOS: today's tokens next to the menu bar icon.
+    #[cfg(target_os = "macos")]
+    if let Some(tray) = app.tray_by_id("main") {
+        let _ = tray.set_title(Some(summary.today.as_str()));
+    }
     if TRAY_POPOVER {
         let _ = app.emit_to("tray", "tray-summary", &summary);
     } else if let Some(tray) = app.tray_by_id("main") {
@@ -1021,19 +1024,16 @@ fn get_tray_summary() -> Option<TraySummary> {
     TRAY_SUMMARY.lock().unwrap().clone()
 }
 
-/// A popover button: open the app, open Settings, or quit; or Escape (hide).
+/// A popover button: open the app or refresh; or Escape (hide).
 #[tauri::command]
 fn tray_action(app: AppHandle, action: String) {
+    // Refresh keeps the popover open: it shows the new numbers when they arrive.
+    if action == "refresh" {
+        let _ = app.emit_to("main", "refresh", ());
+        return;
+    }
     hide_popover(&app);
     match action.as_str() {
-        "quit" => {
-            QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
-            app.exit(0);
-        }
-        "settings" => {
-            show_window(&app);
-            let _ = app.emit("navigate", "settings");
-        }
         "hide" => {}
         _ => show_window(&app),
     }
@@ -1313,10 +1313,6 @@ fn desktop_setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>>
                 "quit" => {
                     QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
                     app.exit(0);
-                }
-                "settings" => {
-                    show_window(app);
-                    let _ = app.emit("navigate", "settings");
                 }
                 id if id.starts_with("open") => show_window(app),
                 _ => {}

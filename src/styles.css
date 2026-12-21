@@ -462,30 +462,40 @@ html.mac .sidebar { background: transparent; border-right-color: var(--sep); }
 
 /* ---- menu bar / tray popover (its own small window) ---- */
 html.tray-window, html.tray-window body, html.tray-window #root { height: auto; min-height: 0; background: transparent; overflow: hidden; }
-.tray { display: flex; flex-direction: column; padding: 14px 16px 8px; background: var(--glass-strong); color: var(--text-primary); }
+.tray { display: flex; flex-direction: column; padding: 14px 16px 10px; background: var(--glass-strong); color: var(--text-primary); }
 html[data-platform="macos"].native .tray { background: transparent; } /* the window's own blur shows through */
 html[data-platform="windows"] .tray { background: var(--surface-1); border-radius: 8px; box-shadow: inset 0 0 0 1px var(--border); }
 .tray-head { display: flex; align-items: flex-start; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--sep); }
 .tray-head .ui-row-text > span:first-child { font-weight: 600; }
 .tray-head .ui-row-text > span + span { font-size: var(--text-body); }
 .tray-head > b { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; margin-top: 8px; }
-.tray-accounts { display: flex; flex-direction: column; padding: 10px 0 6px; border-bottom: 1px solid var(--sep); }
+/* Refresh, after today's total. */
+/* Same look as the sidebar's refresh button. */
+.tray-refresh { display: grid; place-items: center; width: 28px; height: 28px; margin-top: 4px; flex: none; padding: 0; border: none; border-radius: 50%; background: var(--control); color: var(--text-primary); }
+.tray-refresh:hover:not(:disabled) { background: var(--hover); }
+html[data-platform="windows"] .tray-refresh { border-radius: 6px; background: var(--surface-1); box-shadow: var(--shadow-raised); }
+.tray-refresh > span { display: grid; }
+.tray-refresh .icon { width: 18px; height: 18px; }
+/* Weekly-limit warning under the header. */
+.tray-pace { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 0; border-bottom: 1px solid var(--sep); font-size: var(--text-small); color: var(--text-primary); }
+.tray-pace .icon { margin-top: 1px; color: var(--warn); }
+.tray-accounts { display: flex; flex-direction: column; padding: 10px 0 2px; }
 .tray-section-head { display: flex; justify-content: space-between; margin-bottom: 4px; }
 .tray-section-head b { font-weight: 600; }
 .tray-section-head span { color: var(--text-secondary); }
 .tray-account { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .tray-account .ui-tile { width: 26px; height: 26px; font-size: 12px; }
 .tray-account .ui-row-text > span + span { font-size: var(--text-caption); }
-.tray-today { font-size: var(--text-small); font-weight: 600; font-variant-numeric: tabular-nums; }
-.tray-meter { position: relative; width: 40px; height: 18px; margin-right: 4px; flex: none; border-radius: 5px; background: var(--track); display: grid; place-items: center; }
-.tray-meter::after { content: ""; position: absolute; right: -4px; top: 6px; width: 2px; height: 6px; border-radius: 1px; background: var(--baseline); }
-.tray-meter i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px 2px 2px 5px; background: var(--text-primary); opacity: 0.75; }
-html[data-platform="windows"] .tray-meter i { background: var(--sys-accent); opacity: 1; }
-.tray-meter b { position: relative; font-size: var(--text-caption); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-primary); mix-blend-mode: normal; }
-.tray-actions { display: flex; flex-direction: column; padding-top: 6px; }
-.tray-actions button { height: 30px; margin: 0 -8px; padding: 0 8px; border: none; border-radius: 6px; background: none; color: var(--text-primary); font: inherit; text-align: left; }
-.tray-actions button:hover { background: var(--sys-accent); color: #ffffff; }
-html[data-platform="windows"] .tray-actions button:hover { background: var(--hover); color: var(--text-primary); }
+/* No limit reading: an empty bar with "No data" in its middle. */
+.tray-nodata { justify-content: center; }
+.tray-nodata > span { font-size: var(--text-caption); font-weight: 600; line-height: 1; color: var(--text-secondary); }
+/* The 5-hour limit bar: same height as the card bars. */
+.tray-limit { flex: 0 0 46%; min-width: 0; }
+/* Open the app: "Open app ↗" right after the name. */
+.tray-title { display: inline-flex; align-items: center; gap: 4px; }
+.tray-open { display: inline-flex; align-items: center; gap: 2px; height: 22px; margin-left: 4px; padding: 0 4px 0 6px; border: none; border-radius: 6px; background: none; color: var(--text-secondary); font: inherit; font-size: var(--text-caption); font-weight: 500; }
+.tray-open .icon { width: 14px; height: 14px; }
+.tray-open:hover { background: var(--hover); color: var(--text-primary); }
 
 /* ---- connect sync with a Supabase access token (ADR 0016) ---- */
 .sb-connect { display: flex; flex-direction: column; gap: 10px; }

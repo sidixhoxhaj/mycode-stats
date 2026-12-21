@@ -540,6 +540,8 @@ export interface TraySummary {
   /** Unix seconds when the numbers were read. */
   updated: number;
   accounts: TrayAccount[];
+  /** A weekly-limit warning ("You could hit your weekly limit on Wed"), when you're close or over pace. */
+  pace?: string | null;
 }
 
 /** Today's total over all synced devices, and per tool and account: today, this week and the current limits. */
