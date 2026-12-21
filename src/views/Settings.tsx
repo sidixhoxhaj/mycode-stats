@@ -532,7 +532,26 @@ function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError }
                       {m.local ? (on ? "Up to date" : "Here") : m.last_sync ? `Synced ${fmtAgo(m.last_sync)}` : "Not synced yet"}
                     </span>
                   }
-                  trailing={u ? <span className="muted">{u.sessions} sessions · {u.projects} project{u.projects === 1 ? "" : "s"}</span> : undefined}
+                  trailing={
+                    <span className="device-trailing">
+                      {u && <span className="muted">{u.sessions} sessions · {u.projects} project{u.projects === 1 ? "" : "s"}</span>}
+                      {!m.local && signedIn && (
+                        <Button
+                          disabled={busy}
+                          aria-label={`Remove ${m.name}`}
+                          onClick={() => run(async () => {
+                            const ok = await api.confirm(`Remove ${m.name}? Its synced usage is deleted and it disappears from all your devices. If that computer syncs again, it comes back.`);
+                            if (!ok) return;
+                            await api.removeDevice(m.name);
+                            onSyncNow();
+                            return `${m.name} was removed.`;
+                          })}
+                        >
+                          Remove
+                        </Button>
+                      )}
+                    </span>
+                  }
                 />
               );
             })}

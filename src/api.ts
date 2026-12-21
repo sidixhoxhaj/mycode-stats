@@ -97,6 +97,10 @@ export const api = {
   async deleteMachineData(): Promise<void> {
     if (inTauri) await call("delete_machine_data");
   },
+  /** Removes another device and its synced usage from the sync project. */
+  async removeDevice(name: string): Promise<void> {
+    if (inTauri) await call("remove_device", { name });
+  },
   /** Deletes this device's saved usage history; what's still in the logs comes back. */
   async clearHistory(): Promise<void> {
     if (inTauri) await call("clear_history");

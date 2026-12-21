@@ -68,7 +68,9 @@ The only other network request is a download of the public LiteLLM price list
 - **Project instructions:** the app reads `CLAUDE.md` (Claude Code) or `AGENTS.md` (Codex) in a project
   folder, and files they import with `@` inside that folder, only to count lines and characters per
   heading. It never changes them.
-- **Delete:** Settings → *Delete this machine's synced data* removes that machine's rows. Deleting the
+- **Delete:** Settings → *Delete this machine's synced data* removes that machine's rows.
+  Settings → Devices → *Remove* deletes another device's rows (row-level security limits it to the
+  user's own), and every machine drops that device from its cache on its next sync. Deleting the
   Supabase user removes all its rows (`on delete cascade`).
 - **Webview:** strict CSP; the UI cannot make network requests. All HTTP goes through the Rust core.
 

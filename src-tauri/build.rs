@@ -14,6 +14,7 @@ const COMMANDS: &[&str] = &[
     "supabase_add_tables",
     "supabase_finish",
     "delete_machine_data",
+    "remove_device",
     "claude_limit_hooks",
     "set_claude_limit_hooks",
     "set_tray_summary",

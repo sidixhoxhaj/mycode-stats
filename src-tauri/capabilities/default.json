@@ -22,6 +22,7 @@
     "allow-supabase-add-tables",
     "allow-supabase-finish",
     "allow-delete-machine-data",
+    "allow-remove-device",
     "allow-clear-history",
     "allow-autostart",
     "allow-set-autostart",
