@@ -2,6 +2,7 @@
 /// uses (capabilities/): the main window all of them, the tray popover its three.
 const COMMANDS: &[&str] = &[
     "app_info",
+    "system_formats",
     "get_settings",
     "save_settings",
     "load_data",

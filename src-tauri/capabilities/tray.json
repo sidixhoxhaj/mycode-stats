@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "tray",
-  "description": "The menu bar / tray popover: reads the summary and asks the app to open, quit or resize it. Nothing else.",
+  "description": "The menu bar / tray popover: reads the summary and the OS time format, and asks the app to open, quit or resize it. Nothing else.",
   "platforms": [
     "macOS",
     "windows",
@@ -13,6 +13,7 @@
   "permissions": [
     "core:event:default",
     "core:window:default",
+    "allow-system-formats",
     "allow-get-tray-summary",
     "allow-tray-action",
     "allow-tray-resize"

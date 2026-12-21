@@ -33,7 +33,7 @@ type Opts = Intl.DateTimeFormatOptions;
 const withHour = (o: Opts): Opts => ("hour" in o && hourCycle ? { ...o, hourCycle } : o);
 
 /** A date in words, e.g. "Fri, Dec 18" (order and names follow the region). */
-export const dateText = (d: Date, o: Opts) => d.toLocaleDateString(locale, o);
+export const dateText = (d: Date, o: Opts) => d.toLocaleDateString(locale, withHour(o));
 /** A time, in the OS's 12- or 24-hour clock. */
 export const timeText = (d: Date, o: Opts) => d.toLocaleTimeString(locale, withHour(o));
 /** Date and time together. */
@@ -52,4 +52,19 @@ export function numericDate(d: Date): string {
     }
     return t.length === 2 ? pad(d.getFullYear() % 100) : String(d.getFullYear());
   });
+}
+
+/** A Monday (5 Jan 2026), to name weekdays and hours without a real date. */
+const MONDAY = new Date(2026, 0, 5);
+
+/** Weekday names, Monday first, in the OS language: "Mon", "Tue"… */
+export function weekdayNames(): string[] {
+  return Array.from({ length: 7 }, (_, i) => dateText(new Date(2026, 0, 5 + i), { weekday: "short" }));
+}
+
+/** An hour of the day on the OS clock: "09" or "9 AM"; with minutes "09:00" or "9:00 AM". */
+export function hourText(h: number, minutes = false): string {
+  const d = new Date(MONDAY);
+  d.setHours(h, 0, 0, 0);
+  return timeText(d, minutes ? { hour: "2-digit", minute: "2-digit" } : { hour: "2-digit" });
 }

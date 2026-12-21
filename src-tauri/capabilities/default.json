@@ -10,6 +10,7 @@
     "dialog:allow-open",
     "dialog:allow-ask",
     "allow-app-info",
+    "allow-system-formats",
     "allow-get-settings",
     "allow-save-settings",
     "allow-load-data",
