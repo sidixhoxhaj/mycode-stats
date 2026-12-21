@@ -219,10 +219,24 @@ html.mac .shell.collapsed .page-head { padding-left: max(86px, calc((100% - var(
 .kv span + span { font-variant-numeric: tabular-nums; color: var(--text-secondary); }
 
 /* ---- Settings ---- */
-/* Like System Settings: a list of sections on the left (the same items as the app sidebar), one
-   section's grouped rows on the right, as wide as the other pages. */
-.settings { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; align-items: start; }
-.set-nav { position: sticky; top: 76px; display: flex; flex-direction: column; }
+/* A row of sections with icons across the top, the chosen one filled; that section's grouped rows
+   below, as wide as the other pages. */
+.settings { width: 100%; display: flex; flex-direction: column; gap: 24px; }
+.set-menu { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 12px; border-bottom: 1px solid var(--sep); }
+.set-menu button {
+  display: inline-flex; align-items: center; gap: 8px; flex: none; padding: 6px 12px;
+  border: 0; border-radius: var(--radius-control); background: none; color: var(--text-secondary);
+  font: inherit; font-weight: 500; cursor: pointer;
+}
+.set-menu button > span { display: inline-flex; }
+.set-menu button > span svg { width: 16px; height: 16px; }
+.set-menu button:hover { background: var(--hover); color: var(--text-primary); }
+.set-menu button[aria-current="page"] { background: var(--nav-on-bg); color: var(--nav-on-text); }
+/* Two groups side by side; one column when the window is narrow. */
+.set-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
+.set-cols--wide { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.set-col { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+@media (max-width: 820px) { .set-cols { grid-template-columns: minmax(0, 1fr); } }
 
 .set-pane { display: flex; flex-direction: column; gap: 24px; min-width: 0; animation: set-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 @keyframes set-in { from { opacity: 0.35; transform: translateY(3px); } }
@@ -281,13 +295,13 @@ html.mac .shell.collapsed .page-head { padding-left: max(86px, calc((100% - var(
 .privacy-row:first-child { border-top: 0; }
 .settings .ui-card > .ui-hint { margin: 4px 0 12px; padding: 0; }
 .privacy-row { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--sep); }
-.privacy-row:last-child { padding-bottom: 2px; }
+.privacy-row:last-child { padding-bottom: 12px; }
 .privacy-icon { width: 32px; height: 32px; flex: none; border-radius: 50%; display: grid; place-items: center; }
 .privacy-icon.out { background: var(--tint-blue-bg); color: var(--tint-blue); }
 .privacy-icon.stays { background: var(--tint-green-bg); color: var(--tint-green); }
 .privacy-row > div { flex: 1; min-width: 0; }
 .privacy-row h3 { margin: 7px 0 4px; font-size: var(--text-body); font-weight: 500; line-height: 18px; }
-.privacy-row ul { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 16px; font-size: var(--text-caption); line-height: 1.4; color: var(--text-secondary); }
+.privacy-row ul { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; font-size: var(--text-caption); line-height: 1.4; color: var(--text-secondary); }
 
 .danger-zone { background: var(--bad-zone-bg); box-shadow: inset 0 0 0 1px var(--bad-zone-edge); }
 .danger-zone .set-row { min-height: 0; }
@@ -604,13 +618,6 @@ html[data-platform="windows"] .tray-actions button:hover { background: var(--hov
 .ftip-tag.account { background: var(--accent-tint-bg); color: var(--accent-tint); }
 .ftip-tag.builtin { background: var(--surface-2); color: var(--text-secondary); }
 .ftip-tag.missing { background: var(--bad-bg); color: var(--bad); }
-
-/* Narrow window: the section list becomes a row of tabs above the section. */
-@media (max-width: 820px) {
-  .settings { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  .set-nav { position: static; flex-direction: row; overflow-x: auto; }
-  .set-nav .sb-item { width: auto; flex: none; }
-}
 
 /* Weekly limit: the day calendar's columns, one row of taller squares. */
 .week-grid { grid-template-rows: 1fr; }

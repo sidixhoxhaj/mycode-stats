@@ -3,7 +3,7 @@ import { api } from "../api";
 import type { Dataset, LimitHook, Settings as S, Tool } from "../types";
 import { breakdown, fmtAgo, tildePath, toolName } from "../stats";
 import { Screen } from "../components/Screen";
-import { CloudIcon, DesktopIcon, FolderIcon, LaptopIcon, PeopleIcon, SettingsIcon, ShieldIcon } from "../components/Icons";
+import { CloudIcon, DesktopIcon, FolderIcon, LaptopIcon, SettingsIcon } from "../components/Icons";
 import { Button, Card, CopyAddress, Dialog, ListRow, Segmented, Select, Switch, ToolTile } from "../ui";
 import { SupabaseConnect, projectHost } from "../components/SupabaseConnect";
 import { orderedProfiles, ProfileRule, useProfileEditor } from "../components/ProfileEditor";
@@ -74,13 +74,11 @@ function Group({ title, foot, danger, children }: { title?: string; foot?: React
   );
 }
 
-type SectionId = "general" | "sources" | "profiles" | "sync" | "data";
+type SectionId = "general" | "sources" | "sync";
 const SECTIONS: { id: SectionId; label: string; about: string; icon: React.ReactNode }[] = [
   { id: "general", label: "General", about: "This device, refresh and updates.", icon: <SettingsIcon /> },
-  { id: "sources", label: "Sources", about: "Where the app finds your Claude Code and Codex logs.", icon: <FolderIcon /> },
-  { id: "profiles", label: "Profiles", about: "Split your usage into profiles such as Work and Personal.", icon: <PeopleIcon /> },
-  { id: "sync", label: "Sync", about: "See usage from all your devices, through your own Supabase project.", icon: <CloudIcon /> },
-  { id: "data", label: "Data", about: "Usage this device keeps, and what you can remove.", icon: <ShieldIcon /> },
+  { id: "sources", label: "Config", about: "Where the app finds your Claude Code and Codex logs, and how your usage splits into profiles such as Work and Personal.", icon: <FolderIcon /> },
+  { id: "sync", label: "Data Sync", about: "Usage this device keeps, and seeing it from all your devices through your own Supabase project.", icon: <CloudIcon /> },
 ];
 const SECTION_KEY = "settings-section";
 
@@ -96,44 +94,30 @@ export function SettingsView({ data, updates, version, onSaved, onSyncNow, loadi
   const { s, update, saveNow, saved } = useSettings(() => onSaved(false), data?.generated_at ?? 0);
   const [error, setError] = useState<string | null>(null);
   const [section, setSection] = useState<SectionId>(() => {
-    const saved = sessionStorage.getItem(SECTION_KEY);
+    const saved = sessionStorage.getItem(SECTION_KEY)?.replace("profiles", "sources").replace("data", "sync");
     return SECTIONS.some((x) => x.id === saved) ? (saved as SectionId) : "general";
   });
-  const nav = useRef<HTMLElement>(null);
   if (!s) return <Screen title="Settings" notices={false}>{null}</Screen>;
 
   const pick = (id: SectionId) => {
     setSection(id);
     sessionStorage.setItem(SECTION_KEY, id);
   };
-  // Up and down arrows move through the list, like a sidebar.
-  const onKey = (e: React.KeyboardEvent) => {
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    e.preventDefault();
-    const i = SECTIONS.findIndex((x) => x.id === section);
-    const next = SECTIONS[(i + (e.key === "ArrowDown" ? 1 : SECTIONS.length - 1)) % SECTIONS.length];
-    pick(next.id);
-    nav.current?.querySelector<HTMLButtonElement>(`[data-id="${next.id}"]`)?.focus();
-  };
-
   const current = SECTIONS.find((x) => x.id === section)!;
   const done = () => onSaved(false);
 
   return (
-    <Screen title="Settings" sub={saved === "saving" ? "Saving…" : saved === "saved" ? "Saved" : undefined} notices={false}>
+    <Screen
+      title="Settings"
+      sub={saved === "saving" ? "Saving…" : saved === "saved" ? "Saved" : undefined}
+      notices={false}
+    >
       <div className="settings">
-        <nav className="set-nav" aria-label="Settings" ref={nav} onKeyDown={onKey}>
+        <nav className="set-menu" aria-label="Settings">
           {SECTIONS.map((x) => (
-            <button
-              key={x.id}
-              type="button"
-              data-id={x.id}
-              className="sb-item"
-              aria-current={x.id === section ? "page" : undefined}
-              onClick={() => pick(x.id)}
-            >
-              <span className="sb-icon" aria-hidden="true">{x.icon}</span>
-              <span className="sb-text"><span>{x.label}</span></span>
+            <button key={x.id} type="button" aria-current={x.id === section ? "page" : undefined} onClick={() => pick(x.id)}>
+              <span aria-hidden="true">{x.icon}</span>
+              {x.label}
             </button>
           ))}
         </nav>
@@ -144,18 +128,20 @@ export function SettingsView({ data, updates, version, onSaved, onSyncNow, loadi
           </header>
           {error && <div className="banner bad" role="alert">{error}</div>}
           {section === "general" && (
-            <>
+            <div className="set-cols">
               <ThisDevice s={s} update={update} onError={setError} onSaved={done} />
               <UpdatesCard updates={updates} version={version} s={s} update={update} />
+            </div>
+          )}
+          {section === "sources" && (
+            <>
+              <Sources data={data} s={s} update={update} />
+              <Profiles data={data} s={s} update={update} />
             </>
           )}
-          {section === "sources" && <Sources data={data} s={s} update={update} />}
-          {section === "profiles" && <Profiles data={data} s={s} update={update} />}
           {section === "sync" && (
-            <Sync data={data} s={s} update={update} saveNow={saveNow} onSaved={onSaved} onSyncNow={onSyncNow} loading={loading} onError={setError} />
-          )}
-          {section === "data" && (
             <>
+              <Sync data={data} s={s} update={update} saveNow={saveNow} onSaved={onSaved} onSyncNow={onSyncNow} loading={loading} onError={setError} />
               <HistoryCard data={data} onError={setError} onSaved={done} />
               <DangerZone data={data} onError={setError} onSaved={done} />
             </>
@@ -507,6 +493,26 @@ function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError }
         </div>
       )}
 
+      <Dialog
+        open={connecting}
+        onClose={() => setConnecting(false)}
+        title={known ? "Sign in to sync" : "Set up sync"}
+      >
+        {connecting && (
+          <SupabaseConnect
+            saved={known ? s.supabase : undefined}
+            onClose={() => setConnecting(false)}
+            onConnected={async () => {
+              // Take the saved project as the settings now, so a pending save can't undo it.
+              await saveNow(await api.getSettings());
+              onSaved(true);
+            }}
+          />
+        )}
+      </Dialog>
+
+      <div className="set-cols set-cols--wide">
+        <div className="set-col">
       {devices.length > 0 && (
         <Group title="Devices">
           <div className="ui-rows">
@@ -534,23 +540,6 @@ function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError }
         </Group>
       )}
 
-      <Dialog
-        open={connecting}
-        onClose={() => setConnecting(false)}
-        title={known ? "Sign in to sync" : "Set up sync"}
-      >
-        {connecting && (
-          <SupabaseConnect
-            saved={known ? s.supabase : undefined}
-            onClose={() => setConnecting(false)}
-            onConnected={async () => {
-              // Take the saved project as the settings now, so a pending save can't undo it.
-              await saveNow(await api.getSettings());
-              onSaved(true);
-            }}
-          />
-        )}
-      </Dialog>
 
       <Group title="Account" foot={note ?? undefined}>
         <div className="ui-rows">
@@ -576,6 +565,7 @@ function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError }
         </div>
       </Group>
 
+        </div>
       <Group title="What syncs" foot="Only counts and names leave this device, to your own Supabase project.">
         <div className="privacy">
           <div className="privacy-row">
@@ -601,6 +591,7 @@ function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError }
           </div>
         </div>
       </Group>
+      </div>
     </>
   );
 }
