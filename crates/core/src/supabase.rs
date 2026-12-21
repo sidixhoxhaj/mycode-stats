@@ -7,7 +7,7 @@ use crate::model::{LimitKind, LimitWindow, MachineInfo, Record, Session, Tokens,
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::hash_map::DefaultHasher;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::time::Duration;
 
@@ -451,6 +451,18 @@ pub fn sync(
     let mut pushed = 0;
     let machine = upload.as_ref().map(|u| u.machine.to_string());
     if let Some(up) = &upload {
+        // This machine was removed from the project (Settings → Devices → Remove on another
+        // device): its rows are gone, so push everything again, not only what changed.
+        let mine = format!("machine=eq.{}", enc(up.machine));
+        if !cache.pushed.is_empty() && api.select_all(&api.t("machines"), &mine)?.is_empty() {
+            cache.pushed.clear();
+        }
+        // List the machine before its rows, so others never pull rows of an unlisted machine.
+        api.upsert(
+            &api.t("machines"),
+            "user_id,machine",
+            &[json!({ "machine": up.machine, "os": up.os, "last_sync": now() })],
+        )?;
         // After the project's schema is updated, push every session again with the new columns.
         if cache.schema_outdated && api.has_new_session_columns()? {
             cache.schema_outdated = false;
@@ -518,11 +530,6 @@ pub fn sync(
             cache.schema_outdated = true;
             api.upsert(&api.t("limits"), conflict, &legacy(&changed_limits))?;
         }
-        api.upsert(
-            &api.t("machines"),
-            "user_id,machine",
-            &[json!({ "machine": up.machine, "os": up.os, "last_sync": now() })],
-        )?;
         pushed = changed_records.len() + changed_sessions.len();
         cache.pushed.extend(new_hashes);
     }
@@ -623,8 +630,11 @@ pub fn sync(
         cache.limits.insert(limit_key(&st(&row["machine"]), &w), w);
     }
     cache.limits_updated = latest;
+    let known: HashSet<String> = cache.machines.keys().cloned().collect();
+    let mut listed = HashSet::new();
     for row in api.select_all(&api.t("machines"), "machine=not.is.null")? {
         let name = st(&row["machine"]);
+        listed.insert(name.clone());
         cache.machines.insert(
             name.clone(),
             MachineInfo {
@@ -635,10 +645,45 @@ pub fn sync(
             },
         );
     }
+    drop_removed_machines(cache, &known, &listed, machine.as_deref());
     Ok(pushed)
 }
 
-/// Removes every row this machine pushed (used by "Delete this machine's data").
+/// Forgets devices that are no longer in the project (removed in Settings, from any machine),
+/// with everything pulled from them. Pulls only fetch changed rows, so without this a removed
+/// device would stay in every machine's cache. Only devices this cache saw listed before are
+/// dropped, so rows of a device that is still being added are kept. This machine is always kept.
+fn drop_removed_machines(
+    cache: &mut SyncCache,
+    known: &HashSet<String>,
+    listed: &HashSet<String>,
+    local: Option<&str>,
+) {
+    let gone: HashSet<&str> = known
+        .iter()
+        .map(String::as_str)
+        .filter(|m| !listed.contains(*m) && local != Some(*m))
+        .collect();
+    if gone.is_empty() {
+        return;
+    }
+    cache
+        .machines
+        .retain(|name, _| !gone.contains(name.as_str()));
+    cache
+        .records
+        .retain(|_, r| !gone.contains(r.machine.as_str()));
+    cache
+        .sessions
+        .retain(|_, s| !gone.contains(s.machine.as_str()));
+    // Limit keys start with "<machine>|" (limit_key).
+    cache
+        .limits
+        .retain(|key, _| !gone.iter().any(|m| key.starts_with(&format!("{m}|"))));
+}
+
+/// Removes every row `machine` pushed: this machine's ("Delete this machine's data") or another
+/// device's (Settings → Devices → Remove). Row-level security limits it to the user's own rows.
 pub fn delete_machine(
     cfg: &SupabaseConfig,
     auth: &AuthSession,
@@ -704,6 +749,94 @@ pub fn push_settings(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn removed_devices_leave_the_cache() {
+        let mut cache = SyncCache::default();
+        for m in ["Mac", "Win Gaming PC", "Gaming Win PC"] {
+            cache.machines.insert(
+                m.into(),
+                MachineInfo {
+                    name: m.into(),
+                    ..Default::default()
+                },
+            );
+            let r = Record {
+                machine: m.into(),
+                tool: Tool::ClaudeCode,
+                account: "me".into(),
+                profile: String::new(),
+                project: "app".into(),
+                model: "opus".into(),
+                session_id: "s".into(),
+                subagent: false,
+                hour: 0,
+                tokens: Tokens::default(),
+                requests: 1,
+                cost: 0.0,
+            };
+            cache.records.insert(record_key(&r), r);
+            let s = Session {
+                machine: m.into(),
+                tool: Tool::ClaudeCode,
+                account: "me".into(),
+                profile: String::new(),
+                project: "app".into(),
+                project_path: String::new(),
+                session_id: "s".into(),
+                start: 0,
+                end: 0,
+                tool_calls: Default::default(),
+                git_branch: String::new(),
+                features: Default::default(),
+            };
+            cache.sessions.insert(session_key(&s), s);
+            cache.limits.insert(
+                format!("{m}|claude-code|me|week|1"),
+                LimitWindow {
+                    tool: Tool::ClaudeCode,
+                    account: "me".into(),
+                    kind: LimitKind::Week,
+                    resets_at: 1,
+                    used_percent: 10.0,
+                    seen_at: 0,
+                    started_at: 0,
+                },
+            );
+        }
+        // "Gaming Win PC" was removed; "Mac" is this machine and not listed yet; "New PC" is
+        // still uploading its first rows and isn't listed or known yet.
+        let known: HashSet<String> = cache.machines.keys().cloned().collect();
+        let r = Record {
+            machine: "New PC".into(),
+            tool: Tool::ClaudeCode,
+            account: "me".into(),
+            profile: String::new(),
+            project: "app".into(),
+            model: "opus".into(),
+            session_id: "s".into(),
+            subagent: false,
+            hour: 0,
+            tokens: Tokens::default(),
+            requests: 1,
+            cost: 0.0,
+        };
+        cache.records.insert(record_key(&r), r);
+        let listed: HashSet<String> = ["Win Gaming PC".to_string()].into();
+        drop_removed_machines(&mut cache, &known, &listed, Some("Mac"));
+        let mut left: Vec<_> = cache.machines.keys().cloned().collect();
+        left.sort();
+        assert_eq!(left, ["Mac", "Win Gaming PC"]);
+        assert!(cache.records.values().all(|r| r.machine != "Gaming Win PC"));
+        assert!(cache
+            .sessions
+            .values()
+            .all(|s| s.machine != "Gaming Win PC"));
+        assert_eq!(cache.records.len(), 3);
+        assert!(cache.records.values().any(|r| r.machine == "New PC"));
+        assert_eq!(cache.limits.len(), 2);
+        assert!(!cache.limits.keys().any(|k| k.starts_with("Gaming Win PC|")));
+    }
 
     #[test]
     fn a_project_from_before_the_rename_is_detected() {

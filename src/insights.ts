@@ -1,7 +1,7 @@
 // Insights page: groups, texts, and the weekly pace and unusual-day maths (docs/INSIGHTS.md).
 // Rust sends only kinds and numbers; all wording lives here.
 import type { Insight, InsightCase, InsightKind, LimitWindow, UsageRecord } from "./types";
-import { ALL, type Filters, dayKey, dayStart, fmtDate, fmtTokens, limitGroups, tokensOf } from "./stats";
+import { ALL, type Filters, dayKey, dayStart, fmtDate, fmtTokens, limitGroups, toolName, tokensOf } from "./stats";
 import { dateText, timeText } from "./locale";
 
 export interface InsightStep {
@@ -249,6 +249,10 @@ export function caseText(kind: InsightKind, c: InsightCase): { label: string; su
 // ---- weekly limit card ----
 
 export interface PaceView {
+  /** Which limit this is: tool and account, unique per card choice. */
+  key: string;
+  /** "Claude Code · me@example.com": the account the card talks about. */
+  account: string;
   title: string;
   sub: string;
   /** Usage in the window, 0–1 along x, percent on y. Empty when there's nothing to draw. */
@@ -272,22 +276,40 @@ const weekdayTime = (ts: number) =>
  * Only the highest reading is stored, so the line is drawn from usage in `records` inside the
  * window, scaled so it ends at `used_percent`.
  */
+/** The account closest to its weekly limit, or null without readings. */
 export function weeklyPace(limits: LimitWindow[], records: UsageRecord[], now = Date.now() / 1000): PaceView | null {
+  return weeklyPaces(limits, records, now)[0] ?? null;
+}
+
+/** One weekly pace per tool and account with a running week, the one closest to its limit first. */
+export function weeklyPaces(limits: LimitWindow[], records: UsageRecord[], now = Date.now() / 1000): PaceView[] {
   const f: Filters = { range: "all", tool: "all", account: ALL, machine: ALL, project: ALL, profile: ALL };
   const rows = limitGroups(limits, records, f, 0)
     .map((g) => g.week)
     .filter((w) => w !== null);
-  if (!rows.length) return null;
   // A week that started at a usage reset is shorter: pace it over its own length.
-  const lenOf = (r: (typeof rows)[number]) => Math.max(1, r.w.resets_at - r.start);
-  const withPace = rows.map((r) => {
-    const len = lenOf(r);
-    const passed = Math.max(1, Math.min(len, now - r.start));
-    return { r, passed, pace: (r.w.used_percent / passed) * len };
-  });
-  withPace.sort((a, b) => b.pace - a.pace);
-  const { r, passed, pace } = withPace[0];
-  const len = lenOf(r);
+  return rows
+    .map((r) => {
+      const len = Math.max(1, r.w.resets_at - r.start);
+      const passed = Math.max(1, Math.min(len, now - r.start));
+      return { r, len, passed, pace: (r.w.used_percent / passed) * len };
+    })
+    .sort((a, b) => b.pace - a.pace || b.r.w.used_percent - a.r.w.used_percent)
+    .map(({ r, len, passed, pace }) => {
+      const key = `${r.w.tool}|${r.w.account}`;
+      const account = `${toolName(r.w.tool)} · ${r.w.account || "Unknown account"}`;
+      return { key, account, ...paceFor(r, records, len, passed, pace, now) };
+    });
+}
+
+function paceFor(
+  r: { w: LimitWindow; start: number },
+  records: UsageRecord[],
+  len: number,
+  passed: number,
+  pace: number,
+  now: number,
+): Omit<PaceView, "key" | "account"> {
   const used = r.w.used_percent;
   const resets = weekdayTime(r.w.resets_at);
   if (passed < 86400) {
@@ -310,10 +332,14 @@ export function weeklyPace(limits: LimitWindow[], records: UsageRecord[], now = 
   }
   line.push({ x: passed / len, y: used });
   const hitAt = pace > 100 ? r.start + (100 / used) * passed : null;
+  // Running out in the last hours before the reset is "close", not a warning about a day.
+  const hitEarly = hitAt !== null && r.w.resets_at - hitAt > 6 * 3600;
   let title: string;
-  if (pace < 90) title = "You should stay under your weekly limit";
-  else if (pace <= 100 || hitAt === null) title = "You're close to your weekly limit";
-  else title = `You could hit your weekly limit on ${weekday(hitAt)}`;
+  if (used >= 100) title = "You've used your weekly limit";
+  else if (hitEarly) title = `You could hit your weekly limit on ${weekday(hitAt!)}`;
+  else if (used >= 90) title = "You've almost used your weekly limit";
+  else if (pace >= 90) title = "You're close to your weekly limit";
+  else title = "You should stay under your weekly limit";
   return {
     title,
     sub: `${Math.round(used)}% used, on pace for ${Math.round(pace)}% when it resets ${resets}`,
@@ -321,7 +347,7 @@ export function weeklyPace(limits: LimitWindow[], records: UsageRecord[], now = 
     now: passed / len,
     used,
     pace,
-    hitAt,
+    hitAt: hitEarly ? hitAt : null,
     start: r.start,
     resetsAt: r.w.resets_at,
   };

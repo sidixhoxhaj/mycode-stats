@@ -20,6 +20,16 @@ const demoSettings: Settings = {
   profiles: { profiles: ["Personal", "Work"], default_profile: "Personal", rules: [] },
 };
 
+/**
+ * Browser preview only: ?sync=off shows a signed-out device (its sync project still connected),
+ * ?sync=none a device where sync was never set up, ?sync=paused sync turned off here while
+ * still signed in.
+ */
+function previewSync(): "off" | "none" | "paused" | null {
+  const v = new URLSearchParams(window.location.search).get("sync");
+  return v === "off" || v === "none" || v === "paused" ? v : null;
+}
+
 /** Listens to an app event. Returns a function that stops listening. */
 function on<T>(event: string, fn: (payload: T) => void): () => void {
   if (!inTauri) return () => {};
@@ -57,10 +67,26 @@ export const api = {
     // Browser preview (npm run dev): load sample data if present.
     const r = await fetch("/demo.json");
     if (!r.ok) throw new Error("Run inside the app, or add public/demo.json for a browser preview.");
-    return r.json();
+    const d: Dataset = await r.json();
+    if (!previewSync()) return d;
+    // ?sync=…: what the app shows without sync here, only this device's usage.
+    const mine = <T extends { machine: string }>(rows: T[]) => rows.filter((x) => x.machine === d.machine);
+    return {
+      ...d,
+      records: mine(d.records),
+      sessions: mine(d.sessions),
+      machines: d.machines.filter((m) => m.local),
+      sync: { ...d.sync, enabled: false, signed_in_as: previewSync() === "paused" ? d.sync.signed_in_as : null, last_push: 0 },
+    };
   },
   async getSettings(): Promise<Settings> {
-    return inTauri ? call<Settings>("get_settings") : demoSettings;
+    if (inTauri) return call<Settings>("get_settings");
+    // Browser preview: signed in to sync when the sample data is (make-demo-logs.py --add-sync).
+    const d = await fetch("/demo.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const mode = previewSync();
+    if (!d?.sync?.enabled || mode === "none") return demoSettings;
+    const supabase = { url: "https://demo.supabase.co", key: "demo" };
+    return { ...demoSettings, machine_name: d.machine, sync_enabled: !mode, supabase };
   },
   async saveSettings(settings: Settings): Promise<void> {
     if (inTauri) await call("save_settings", { settings });
@@ -96,6 +122,10 @@ export const api = {
   },
   async deleteMachineData(): Promise<void> {
     if (inTauri) await call("delete_machine_data");
+  },
+  /** Removes another device and its synced usage from the sync project. */
+  async removeDevice(name: string): Promise<void> {
+    if (inTauri) await call("remove_device", { name });
   },
   /** Deletes this device's saved usage history; what's still in the logs comes back. */
   async clearHistory(): Promise<void> {

@@ -112,6 +112,7 @@ jobs:
     runs-on: ubuntu-22.04
     permissions:
       contents: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -159,6 +160,12 @@ jobs:
           if [ "$REF_TYPE" = tag ] && [ "$REF_NAME" != "$TAG" ]; then
             echo "Tag $REF_NAME doesn't match the app version ($TAG)."; exit 1
           fi
+          # Release notes: the description of the pull request this commit came from (AGENTS.md),
+          # without its "For developers" part and the generated-by line, then the download help.
+          body=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" -q '.[0].body // ""' || true)
+          notes=$(printf '%s\n' "$body" | awk '/^## For developers/{exit} !/^🤖/' || true)
+          download="Download the file for your system: Mac-Apple-Silicon.dmg (M1 and newer) or Mac-Intel.dmg for macOS, -setup.exe for Windows, .deb for Ubuntu and Debian, .rpm for Fedora. Installed versions update themselves on Mac and Windows."
+          printf '%s\n\n---\n\n%s\n' "$notes" "$download" > notes.md
           gh release create "$TAG" --target "$GITHUB_SHA" --title "Token Usage $TAG" \
-            --notes "Download the file for your system: Mac-Apple-Silicon.dmg (M1 and newer) or Mac-Intel.dmg for macOS, -setup.exe for Windows, .deb for Ubuntu and Debian, .rpm for Fedora. Installed versions update themselves on Mac and Windows." \
+            --notes-file notes.md \
             release/*.dmg release/*-setup.exe release/*.app.tar.gz release/*.deb release/*.rpm release/latest.json

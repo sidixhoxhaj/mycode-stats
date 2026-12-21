@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
  * Modal sheet on the native <dialog>: focus is kept inside, Esc closes it.
  * `alert` is for confirming something that can't be undone.
  */
-export function Dialog({ open, onClose, title, body, children, actions, alert }: {
+export function Dialog({ open, onClose, title, body, children, actions, alert, wide }: {
   open: boolean;
   onClose: () => void;
   title: string;
@@ -13,6 +13,8 @@ export function Dialog({ open, onClose, title, body, children, actions, alert }:
   /** Leave out when the content has its own buttons. */
   actions?: ReactNode;
   alert?: boolean;
+  /** Wider sheet that scrolls, for details. */
+  wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
@@ -22,15 +24,15 @@ export function Dialog({ open, onClose, title, body, children, actions, alert }:
     if (open && !d.open) {
       d.showModal();
       // Start on the alert itself, not on a button: no focus ring until Tab, and Return can't confirm.
-      if (alert) d.focus();
+      if (alert || wide) d.focus();
     }
     if (!open && d.open) d.close();
-  }, [open, alert]);
+  }, [open, alert, wide]);
   return (
     <dialog
       ref={ref}
       tabIndex={-1}
-      className={`ui-dialog${alert ? " ui-dialog--alert" : ""}`}
+      className={`ui-dialog${alert ? " ui-dialog--alert" : ""}${wide ? " ui-dialog--wide" : ""}`}
       role={alert ? "alertdialog" : "dialog"}
       aria-labelledby={`${id}-t`}
       onClose={onClose}

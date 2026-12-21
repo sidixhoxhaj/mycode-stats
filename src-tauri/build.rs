@@ -2,6 +2,7 @@
 /// uses (capabilities/): the main window all of them, the tray popover its three.
 const COMMANDS: &[&str] = &[
     "app_info",
+    "system_formats",
     "get_settings",
     "save_settings",
     "load_data",
@@ -14,6 +15,7 @@ const COMMANDS: &[&str] = &[
     "supabase_add_tables",
     "supabase_finish",
     "delete_machine_data",
+    "remove_device",
     "claude_limit_hooks",
     "set_claude_limit_hooks",
     "set_tray_summary",

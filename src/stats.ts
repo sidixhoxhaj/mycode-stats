@@ -1,4 +1,4 @@
-import type { LimitKind, LimitWindow, Metric, Session, Tool, UsageRecord } from "./types";
+import type { LimitKind, LimitWindow, Metric, Session, Tokens, Tool, UsageRecord } from "./types";
 import { dateText, dateTimeText, timeText } from "./locale";
 
 export type Range = "7d" | "30d" | "90d" | "1y" | "all";
@@ -656,8 +656,16 @@ export interface LimitGroup {
  */
 export function limitGroups(limits: LimitWindow[], records: UsageRecord[], f: Filters, past = 8): LimitGroup[] {
   const now = Date.now() / 1000;
+  // With a device or profile picked, only accounts used there. Usage in a window still counts
+  // every device: the limit is per account.
+  const used = f.machine !== ALL || f.profile !== ALL
+    ? new Set(records.filter((r) => (f.machine === ALL || r.machine === f.machine) && (f.profile === ALL || r.profile === f.profile)).map((r) => `${r.tool}|${r.account}`))
+    : null;
   const shown = limits.filter(
-    (w) => (f.tool === "all" || w.tool === f.tool) && (f.account === ALL || w.account === f.account),
+    (w) =>
+      (f.tool === "all" || w.tool === f.tool) &&
+      (f.account === ALL || w.account === f.account) &&
+      (!used || used.has(`${w.tool}|${w.account}`)),
   );
   const groups = new Map<string, LimitGroup>();
   for (const w of shown) {
@@ -784,4 +792,129 @@ export function tildePath(p: string): string {
   const m = p.match(/^(?:\/Users\/[^/]+|\/home\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)([\\/].*)?$/);
   if (!m) return p;
   return `~${(m[1] ?? "").replace(/\\/g, "/")}`;
+}
+
+// ---- details (the dialogs behind a session, a model or an MCP server) ----
+
+/** One line of a detail list: a name and its amount, biggest first. */
+export interface DetailRow {
+  key: string;
+  value: number;
+}
+
+export interface UsageDetail {
+  tokens: number;
+  cost: number;
+  requests: number;
+  sessions: number;
+  /** Tokens by kind: input, output, cache reads and writes, reasoning. */
+  parts: Tokens;
+  /** Unix seconds of the first and last hour with usage; 0 without any. */
+  first: number;
+  last: number;
+  models: DetailRow[];
+  projects: DetailRow[];
+  /** "Work · me@example.com". */
+  accounts: DetailRow[];
+  devices: DetailRow[];
+}
+
+const ranked = (m: Map<string, number>): DetailRow[] =>
+  [...m.entries()].map(([key, value]) => ({ key, value })).sort((a, b) => b.value - a.value || a.key.localeCompare(b.key));
+
+const bump = (m: Map<string, number>, k: string, n: number) => m.set(k, (m.get(k) ?? 0) + n);
+
+const accountLabel = (r: { profile: string; account: string }) =>
+  [r.profile, r.account || "Unknown account"].filter(Boolean).join(" · ");
+
+/** Totals and breakdowns over some usage records. */
+export function usageDetail(rs: UsageRecord[]): UsageDetail {
+  const parts: Tokens = { input: 0, output: 0, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0, reasoning: 0 };
+  const models = new Map<string, number>(), projects = new Map<string, number>();
+  const accounts = new Map<string, number>(), devices = new Map<string, number>();
+  const sessions = new Set<string>();
+  let tokens = 0, cost = 0, requests = 0, first = 0, last = 0;
+  for (const r of rs) {
+    const t = tokensOf(r);
+    tokens += t;
+    cost += r.cost;
+    requests += r.requests;
+    for (const k of Object.keys(parts) as (keyof Tokens)[]) parts[k] += r.tokens[k];
+    bump(models, fmtModel(r.model), t);
+    bump(projects, r.project || "(no folder)", t);
+    bump(accounts, accountLabel(r), t);
+    bump(devices, r.machine, t);
+    sessions.add(sessionKey(r));
+    if (!first || r.hour < first) first = r.hour;
+    if (r.hour > last) last = r.hour;
+  }
+  return {
+    tokens, cost, requests, sessions: sessions.size, parts, first, last,
+    models: ranked(models), projects: ranked(projects), accounts: ranked(accounts), devices: ranked(devices),
+  };
+}
+
+/** Everything about one session: its usage, tool calls and what it used. */
+export function sessionDetail(row: SessionRow, records: UsageRecord[]) {
+  const usage = usageDetail(records.filter((r) => sessionKey(r) === row.key));
+  const f = row.session?.features;
+  const list = (m?: Record<string, number>) => ranked(new Map(Object.entries(m ?? {})));
+  return {
+    usage,
+    toolCalls: list(row.session?.tool_calls),
+    skills: list(f?.skills),
+    agents: list(f?.agents),
+    mcp: list(f?.mcp),
+    commands: list(f?.commands),
+  };
+}
+
+/** Everything about one model, by its shown name ("Opus 4.5"). */
+export function modelDetail(name: string, records: UsageRecord[]): UsageDetail {
+  return usageDetail(records.filter((r) => fmtModel(r.model) === name));
+}
+
+export interface FeatureSessionRow {
+  key: string;
+  project: string;
+  start: number;
+  count: number;
+}
+
+export interface FeatureDetail {
+  /** Times used: tool calls for an MCP server, runs for a skill. */
+  count: number;
+  sessions: number;
+  first: number;
+  last: number;
+  projects: DetailRow[];
+  accounts: DetailRow[];
+  devices: DetailRow[];
+  /** Sessions that used it most. */
+  top: FeatureSessionRow[];
+}
+
+/** One MCP server or skill across the sessions in `records`. */
+export function featureDetail(kind: "mcp" | "skills", name: string, records: UsageRecord[], sessions: Session[]): FeatureDetail {
+  const used = new Set(records.map(sessionKey));
+  const projects = new Map<string, number>(), accounts = new Map<string, number>(), devices = new Map<string, number>();
+  const top: FeatureSessionRow[] = [];
+  let count = 0, first = 0, last = 0;
+  for (const s of sessions) {
+    const key = sessionKey(s);
+    const n = s.features?.[kind]?.[name] ?? 0;
+    if (!n || !used.has(key)) continue;
+    count += n;
+    bump(projects, s.project || "(no folder)", n);
+    bump(accounts, accountLabel(s), n);
+    bump(devices, s.machine, n);
+    top.push({ key, project: s.project || "(no folder)", start: s.start, count: n });
+    if (!first || s.start < first) first = s.start;
+    if (s.end > last) last = s.end;
+  }
+  top.sort((a, b) => b.count - a.count || b.start - a.start);
+  return {
+    count, sessions: top.length, first, last,
+    projects: ranked(projects), accounts: ranked(accounts), devices: ranked(devices), top: top.slice(0, 8),
+  };
 }

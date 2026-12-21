@@ -513,6 +513,31 @@ async fn delete_machine_data(app: AppHandle) -> Result<(), String> {
     write_settings(&app, &s)
 }
 
+/// Removes another device and its synced usage from the project (Settings → Devices → Remove).
+/// Every machine drops it from its cache on its next sync. If that computer syncs again, it
+/// comes back with what its logs still hold.
+#[tauri::command]
+async fn remove_device(app: AppHandle, name: String) -> Result<(), String> {
+    let s = read_settings(&app);
+    if name.trim().is_empty() || name == this_machine(&s) {
+        return Err("Use \"Delete this machine's data\" for this device.".into());
+    }
+    let a = load_auth(&app).ok_or("Not signed in")?;
+    let app2 = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let a = match supabase::ensure_fresh(&s.supabase, &a)? {
+            Some(n) => {
+                store_auth(&app2, &n)?;
+                n
+            }
+            None => a,
+        };
+        supabase::delete_machine(&s.supabase, &a, &name)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn load_data(
     app: AppHandle,
@@ -843,6 +868,11 @@ fn collect(app: &AppHandle, state: &AppState, do_sync: bool) -> Dataset {
         }
     }
 
+    // Sync turned off here: still signed in, so Settings can show the account and the switch.
+    // Set only now, so the other devices' cached usage above stays hidden.
+    if !status.enabled && settings.supabase.is_set() {
+        status.signed_in_as = load_auth(app).map(|a| a.email);
+    }
     let (est, unk) = apply_pricing(&mut records, &pricing);
     Dataset {
         generated_at: tokenusage_core::now(),
@@ -1488,6 +1518,7 @@ pub fn run() {
             supabase_add_tables,
             supabase_finish,
             delete_machine_data,
+            remove_device,
             claude_limit_hooks,
             set_claude_limit_hooks,
             set_tray_summary,

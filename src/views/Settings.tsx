@@ -3,8 +3,8 @@ import { api } from "../api";
 import type { Dataset, LimitHook, Settings as S, Tool } from "../types";
 import { breakdown, fmtAgo, tildePath, toolName } from "../stats";
 import { Screen } from "../components/Screen";
-import { CloudIcon, DesktopIcon, FolderIcon, LaptopIcon, SettingsIcon } from "../components/Icons";
-import { Button, Card, CopyAddress, Dialog, ListRow, Segmented, Select, Switch, ToolTile } from "../ui";
+import { CloseIcon, CloudIcon, DesktopIcon, FolderIcon, LaptopIcon, SettingsIcon } from "../components/Icons";
+import { Button, Card, CopyAddress, Dialog, IconButton, ListRow, Segmented, Select, Switch, ToolTile } from "../ui";
 import { SupabaseConnect, projectHost } from "../components/SupabaseConnect";
 import { orderedProfiles, ProfileRule, useProfileEditor } from "../components/ProfileEditor";
 import { RELEASES_PAGE } from "../components/UpdateBanner";
@@ -134,15 +134,16 @@ export function SettingsView({ data, updates, version, onSaved, onSyncNow, loadi
             </div>
           )}
           {section === "sources" && (
-            <>
+            <div className="set-cols set-cols--3-2">
               <Sources data={data} s={s} update={update} />
               <Profiles data={data} s={s} update={update} />
-            </>
+            </div>
           )}
           {section === "sync" && (
             <>
-              <Sync data={data} s={s} update={update} saveNow={saveNow} onSaved={onSaved} onSyncNow={onSyncNow} loading={loading} onError={setError} />
-              <HistoryCard data={data} onError={setError} onSaved={done} />
+              <Sync data={data} s={s} update={update} saveNow={saveNow} onSaved={onSaved} onSyncNow={onSyncNow} loading={loading} onError={setError}>
+                <HistoryCard data={data} onError={setError} onSaved={done} />
+              </Sync>
               <DangerZone data={data} onError={setError} onSaved={done} />
             </>
           )}
@@ -330,7 +331,7 @@ function HistoryCard({ data, onError, onSaved }: { data: Dataset | null; onError
             ? "Includes usage whose logs Claude Code or Codex have since deleted."
             : "Keeps your usage on this device after Claude Code or Codex delete old logs."}
         >
-          <Button onClick={() => setConfirm(true)} aria-haspopup="dialog" disabled={!since}>Clear…</Button>
+          <Button onClick={() => setConfirm(true)} aria-haspopup="dialog" disabled={!since}>Clear</Button>
         </Row>
       </div>
       <Dialog
@@ -396,7 +397,7 @@ function DangerZone({ data, onSaved, onError }: { data: Dataset | null; onSaved:
     <>
       <Group title="Danger zone" danger>
         <Row label="Remove this device's data from sync" sub={note ?? "Deletes what this device uploaded and turns off sync here. Your local usage stays."}>
-          <Button variant="destructive" onClick={() => setConfirm(true)} aria-haspopup="dialog" disabled={!data?.sync.signed_in_as}>Remove…</Button>
+          <Button variant="destructive" onClick={() => setConfirm(true)} aria-haspopup="dialog" disabled={!data?.sync.signed_in_as}>Remove</Button>
         </Row>
       </Group>
       <Dialog
@@ -428,7 +429,7 @@ function DangerZone({ data, onSaved, onError }: { data: Dataset | null; onSaved:
 
 // ---- Sync, devices, account ----
 
-function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError }: {
+function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError, children }: {
   data: Dataset | null;
   s: S;
   update: Upd;
@@ -437,9 +438,13 @@ function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError }
   onSyncNow: () => void;
   loading: boolean;
   onError: (e: string) => void;
+  /** Shown under Devices, in the same column. */
+  children?: React.ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  /** The device whose Remove was clicked, while the confirmation is open. */
+  const [removing, setRemoving] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const signedIn = data?.sync.signed_in_as;
   const machines = data?.machines ?? [];
@@ -466,24 +471,63 @@ function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError }
     ? data.sync.error
     : on
       ? `${data?.sync.last_push ? `Last synced ${fmtAgo(data.sync.last_push)}` : "Not synced yet"} · ${machines.length} device${machines.length === 1 ? "" : "s"}`
-      : "Only this device's usage is shown";
+      : "";
 
   return (
     <>
-      <Card as="div" className="sync-status">
-        <span className={`sync-icon${on ? " on" : ""}`} aria-hidden="true">
-          <svg viewBox="0 0 20 20" className="icon"><path d="M4.2 8.5a6 6 0 0 1 10.6-2.2M15.8 11.5a6 6 0 0 1-10.6 2.2" /><path d="M15.2 3.4v3.2H12M4.8 16.6v-3.2H8" /></svg>
-        </span>
-        <span className="ui-row-text">
-          <span>{on ? "Sync is on" : "Sync is off"}</span>
-          <span>{statusSub}</span>
-        </span>
-        {on ? (
-          <Button variant="primary" onClick={onSyncNow} disabled={loading}>{loading ? "Syncing…" : "Sync Now"}</Button>
-        ) : signedIn ? (
+      {!signedIn && (
+        <Card as="div" className="sync-hero">
+          <span className="sync-hero-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" className="icon"><path d="M4.2 8.5a6 6 0 0 1 10.6-2.2M15.8 11.5a6 6 0 0 1-10.6 2.2" /><path d="M15.2 3.4v3.2H12M4.8 16.6v-3.2H8" /></svg>
+          </span>
+          <div className="sync-hero-text">
+            <h3>{known ? "Sign in to see all your devices" : "See usage from all your devices"}</h3>
+            <p>
+              {known
+                ? `Your sync project is ${projectHost(s.supabase.url)}. Sign in with the same account as on your other devices.`
+                : "Add up usage from every computer you use, through your own free Supabase project. Only counts leave this device."}
+            </p>
+          </div>
+          <Button variant="primary" onClick={() => setConnecting(true)} aria-haspopup="dialog">{known ? "Sign In…" : "Set Up Sync…"}</Button>
+        </Card>
+      )}
+      {signedIn && !on && (
+        <Card as="div" className="sync-hero">
+          <span className="sync-hero-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" className="icon"><path d="M4.2 8.5a6 6 0 0 1 10.6-2.2M15.8 11.5a6 6 0 0 1-10.6 2.2" /><path d="M15.2 3.4v3.2H12M4.8 16.6v-3.2H8" /></svg>
+          </span>
+          <div className="sync-hero-text">
+            <h3>Sync is off on this device</h3>
+            <p>Only this device's usage is shown. Signed in as {signedIn}.</p>
+          </div>
           <Button variant="primary" onClick={() => { update({ sync_enabled: true }); onSaved(true); }}>Turn On</Button>
-        ) : null}
-      </Card>
+        </Card>
+      )}
+      {on && (
+        <Group foot={note ?? undefined}>
+          <div className="ui-rows">
+            <ListRow
+              leading={<span className="avatar" aria-hidden="true">{signedIn[0]?.toUpperCase()}</span>}
+              title={signedIn}
+              sub={
+                <span className="device-status">
+                  <i className={data?.sync.error ? "warn" : "ok"} aria-hidden="true" />
+                  {statusSub}
+                </span>
+              }
+              trailing={
+                <span className="device-trailing">
+                  <Button variant="primary" onClick={onSyncNow} disabled={loading}>{loading ? "Syncing…" : "Sync Now"}</Button>
+                  <Button disabled={busy} onClick={() => run(async () => { await api.signOut(); onSaved(false); return "Signed out"; })}>Sign Out</Button>
+                </span>
+              }
+            />
+            <Row label="Sync this device">
+              <Switch label="Sync this device" checked={s.sync_enabled} onChange={(v) => { update({ sync_enabled: v }); if (v) onSaved(true); }} />
+            </Row>
+          </div>
+        </Group>
+      )}
 
       {on && data?.sync.schema_outdated && (
         <div className="banner" role="status">
@@ -492,6 +536,34 @@ function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError }
           with an access token. Everything else keeps syncing.
         </div>
       )}
+
+      <Dialog
+        alert
+        open={removing !== null}
+        onClose={() => setRemoving(null)}
+        title={`Remove ${removing ?? ""}?`}
+        body="Its synced usage is deleted, and it disappears from all your devices. If that computer syncs again, it comes back."
+        actions={
+          <>
+            <Button onClick={() => setRemoving(null)}>Cancel</Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                const name = removing;
+                setRemoving(null);
+                if (!name) return;
+                run(async () => {
+                  await api.removeDevice(name);
+                  onSyncNow();
+                  return `${name} was removed.`;
+                });
+              }}
+            >
+              Remove
+            </Button>
+          </>
+        }
+      />
 
       <Dialog
         open={connecting}
@@ -511,8 +583,9 @@ function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError }
         )}
       </Dialog>
 
-      <div className="set-cols set-cols--wide">
-        <div className="set-col">
+      {on ? (
+        <div className="set-cols set-cols--side">
+          <div className="set-stack">
       {devices.length > 0 && (
         <Group title="Devices">
           <div className="ui-rows">
@@ -532,7 +605,21 @@ function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError }
                       {m.local ? (on ? "Up to date" : "Here") : m.last_sync ? `Synced ${fmtAgo(m.last_sync)}` : "Not synced yet"}
                     </span>
                   }
-                  trailing={u ? <span className="muted">{u.sessions} sessions · {u.projects} project{u.projects === 1 ? "" : "s"}</span> : undefined}
+                  trailing={
+                    <span className="device-trailing">
+                      {u && <span className="muted">{u.sessions} sessions · {u.projects} project{u.projects === 1 ? "" : "s"}</span>}
+                      {!m.local && signedIn && (
+                        <IconButton
+                          label={`Remove ${m.name}`}
+                          disabled={busy}
+                          aria-haspopup="dialog"
+                          onClick={() => setRemoving(m.name)}
+                        >
+                          <CloseIcon />
+                        </IconButton>
+                      )}
+                    </span>
+                  }
                 />
               );
             })}
@@ -541,57 +628,63 @@ function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError }
       )}
 
 
-      <Group title="Account" foot={note ?? undefined}>
-        <div className="ui-rows">
-          {signedIn ? (
-            <ListRow
-              leading={<span className="avatar" aria-hidden="true">{signedIn[0]?.toUpperCase()}</span>}
-              title={signedIn}
-              sub={`Signed in on ${machines.filter((m) => m.local || m.last_sync).length} device${machines.length === 1 ? "" : "s"}`}
-              trailing={<Button disabled={busy} onClick={() => run(async () => { await api.signOut(); onSaved(false); return "Signed out"; })}>Sign Out</Button>}
-            />
-          ) : (
-            <ListRow
-              title={known ? "Sign in to sync" : "Set up sync with Supabase"}
-              sub={known ? projectHost(s.supabase.url) : "Creates the project, tables and account for you"}
-              trailing={<Button variant="primary" onClick={() => setConnecting(true)} aria-haspopup="dialog">{known ? "Sign In…" : "Set Up…"}</Button>}
-            />
-          )}
-          {signedIn && (
-            <Row label="Sync this device">
-              <Switch label="Sync this device" checked={s.sync_enabled} onChange={(v) => { update({ sync_enabled: v }); }} />
-            </Row>
-          )}
-        </div>
-      </Group>
 
-        </div>
-      <Group title="What syncs" foot="Only counts and names leave this device, to your own Supabase project.">
-        <div className="privacy">
-          <div className="privacy-row">
-            <span className="privacy-icon out" aria-hidden="true">
-              <svg viewBox="0 0 20 20" className="icon"><path d="M6 15.5h8.2a3.3 3.3 0 0 0 .4-6.6 4.8 4.8 0 0 0-9.2 1.2A2.7 2.7 0 0 0 6 15.5Z" /></svg>
-            </span>
-            <div>
-              <h3>What goes to Supabase</h3>
-              <ul>
-                <li>Tokens and models</li><li>Project folder names</li><li>Session times and tool-call counts</li>
-                <li>Account email and profile</li><li>Plan limits</li><li>Profiles and home folder names</li>
-              </ul>
-            </div>
+
+            {children}
           </div>
-          <div className="privacy-row">
-            <span className="privacy-icon stays" aria-hidden="true">
-              <svg viewBox="0 0 20 20" className="icon"><path d="M10 2.8 4.2 5v4.6c0 3.6 2.4 6.4 5.8 7.6 3.4-1.2 5.8-4 5.8-7.6V5L10 2.8Z" /><path d="m7.4 10 1.8 1.8 3.5-3.6" /></svg>
-            </span>
-            <div>
-              <h3>What stays on this device</h3>
-              <ul><li>Prompts and replies</li><li>File contents and tool inputs</li><li>Full folder paths</li></ul>
+          <Group title="What syncs" foot={PRIVACY_FOOT}>
+            <div className="privacy privacy--side">
+              <SyncsOut />
+              <StaysHere />
             </div>
-          </div>
+          </Group>
         </div>
-      </Group>
-      </div>
+      ) : (
+        <>
+      <section className="set-group" aria-labelledby="what-syncs">
+        <h3 id="what-syncs">What syncs</h3>
+        <div className="set-cols set-cols--even">
+          <Card className="privacy"><SyncsOut /></Card>
+          <Card className="privacy"><StaysHere /></Card>
+        </div>
+        <p className="ui-hint">{PRIVACY_FOOT}</p>
+      </section>
+          {children}
+        </>
+      )}
     </>
+  );
+}
+
+const PRIVACY_FOOT = "Only counts and names leave this device, to your own Supabase project.";
+
+function SyncsOut() {
+  return (
+    <div className="privacy-row">
+      <span className="privacy-icon out" aria-hidden="true">
+        <svg viewBox="0 0 20 20" className="icon"><path d="M6 15.5h8.2a3.3 3.3 0 0 0 .4-6.6 4.8 4.8 0 0 0-9.2 1.2A2.7 2.7 0 0 0 6 15.5Z" /></svg>
+      </span>
+      <div>
+        <h3>What goes to Supabase</h3>
+        <ul>
+          <li>Tokens and models</li><li>Project folder names</li><li>Session times and tool-call counts</li>
+          <li>Account email and profile</li><li>Plan limits</li><li>Profiles and home folder names</li>
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+function StaysHere() {
+  return (
+    <div className="privacy-row">
+      <span className="privacy-icon stays" aria-hidden="true">
+        <svg viewBox="0 0 20 20" className="icon"><path d="M10 2.8 4.2 5v4.6c0 3.6 2.4 6.4 5.8 7.6 3.4-1.2 5.8-4 5.8-7.6V5L10 2.8Z" /><path d="m7.4 10 1.8 1.8 3.5-3.6" /></svg>
+      </span>
+      <div>
+        <h3>What stays on this device</h3>
+        <ul><li>Prompts and replies</li><li>File contents and tool inputs</li><li>Full folder paths</li></ul>
+      </div>
+    </div>
   );
 }

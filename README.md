@@ -120,7 +120,8 @@ Or by hand:
 With manual setup, open **Settings → Account → Set Up…** on every machine, choose **Already have a project?**,
 paste the URL and key, and sign in. Each refresh
 pushes only changed rows and pulls the other machines' rows. **Delete this machine's synced data** removes
-everything that machine uploaded.
+everything that machine uploaded. A computer you no longer use (or one that was renamed) can be removed under
+**Settings → Devices → Remove**; it disappears from all your devices on their next sync.
 
 ## Feedback
 

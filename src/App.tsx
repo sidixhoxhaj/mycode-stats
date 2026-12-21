@@ -138,8 +138,10 @@ export default function App() {
   const records = data?.records ?? [];
   const sessions = data?.sessions ?? [];
   const options: FilterOptions = useMemo(() => {
-    const uniq = (k: (r: (typeof records)[number]) => string) => [...new Set(records.map(k))].sort();
-    const seen = new Set(records.map((r) => r.profile));
+    // Accounts and profiles follow the device picked: only those with usage on it.
+    const here = f.machine === ALL ? records : records.filter((r) => r.machine === f.machine);
+    const uniq = (k: (r: (typeof records)[number]) => string) => [...new Set(here.map(k))].sort();
+    const seen = new Set(here.map((r) => r.profile));
     // Settings order first, then any profile only found in synced data.
     const profiles = [...(data?.profiles ?? []).filter((p) => seen.has(p)), ...[...seen].filter((p) => !data?.profiles.includes(p)).sort()];
     const machines = [...new Set([...records.map((r) => r.machine), ...(data?.machines ?? []).map((m) => m.name)])]
@@ -147,9 +149,23 @@ export default function App() {
       .sort((a, b) => Number(b === data?.machine) - Number(a === data?.machine) || a.localeCompare(b));
     const hasCodex = records.some((r) => r.tool === "codex") || !!data?.sources.some((s) => s.tool === "codex");
     return { accounts: uniq((r) => r.account), machines, profiles, local: data?.machine ?? "", hasCodex };
-  }, [records, data?.profiles, data?.machines, data?.machine, data?.sources]);
+  }, [records, f.machine, data?.profiles, data?.machines, data?.machine, data?.sources]);
+  // An account or profile that isn't on the device picked no longer applies.
+  useEffect(() => {
+    if (!records.length) return;
+    const lost: Partial<Filters> = {};
+    if (f.account !== ALL && !options.accounts.includes(f.account)) lost.account = ALL;
+    if (f.profile !== ALL && !options.profiles.includes(f.profile)) lost.profile = ALL;
+    if (Object.keys(lost).length) setF((cur) => ({ ...cur, ...lost }));
+  }, [options, f.account, f.profile, records.length]);
   const filtered = useMemo(() => applyFilters(records, f), [records, f]);
-  const set = (p: Partial<Filters>) => setF((cur) => ({ ...cur, ...p }));
+  // The device is the first filter: picking another one starts again from all its accounts.
+  const set = (p: Partial<Filters>) =>
+    setF((cur) => ({
+      ...cur,
+      ...(p.machine !== undefined && p.machine !== cur.machine ? { account: ALL, profile: ALL } : {}),
+      ...p,
+    }));
   const syncProblem = !!(data?.sync.enabled && data.sync.error);
   const device = data?.machine ?? "";
 
