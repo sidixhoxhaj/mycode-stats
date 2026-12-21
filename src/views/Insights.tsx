@@ -1,13 +1,13 @@
 import { useMemo, useState } from "react";
 import type { Dataset, Insight, UsageRecord } from "../types";
-import { type DayPoint, fmtTokens } from "../stats";
+import { type DayPoint, fmtTokens, toolName } from "../stats";
 import {
-  GROUPS, type GroupId, type PaceView, type UnusualDay, caseText, fmtShare, groupOf, groupShares, textFor, unusualDay, weeklyPace,
+  GROUPS, type GroupId, type PaceView, type UnusualDay, caseText, fmtShare, groupOf, groupShares, textFor, unusualDay, weeklyPaces,
 } from "../insights";
 import { Screen } from "../components/Screen";
 import { DailySquares, useTooltip } from "../components/Charts";
 import { ChevronRightIcon } from "../components/Icons";
-import { Button, Card, Dialog, Pager, usePages } from "../ui";
+import { Button, Card, Dialog, Pager, Select, usePages } from "../ui";
 import { dateText } from "../locale";
 
 const PER_PAGE = 7;
@@ -27,7 +27,7 @@ export function Insights({ data, records }: { data: Dataset | null; records: Usa
   const total = insights.reduce((a, i) => a + i.share, 0);
   const shown = group ? insights.filter((i) => groupOf(i.kind) === group) : insights;
   const onlyCodex = recent.length > 0 && recent.every((r) => r.tool === "codex");
-  const pace = useMemo(() => weeklyPace(data?.limits ?? [], records), [data?.limits, records]);
+  const paces = useMemo(() => weeklyPaces(data?.limits ?? [], records), [data?.limits, records]);
   const unusual = useMemo(() => unusualDay(local), [local]);
 
   return (
@@ -68,8 +68,8 @@ export function Insights({ data, records }: { data: Dataset | null; records: Usa
         </>
       )}
 
-      <div className="grid-2">
-        <WeeklyCard pace={pace} />
+      <div className="grid-3-2">
+        <WeeklyCard paces={paces} />
         <UnusualCard u={unusual} />
       </div>
 
@@ -179,9 +179,12 @@ function InsightDialog({ insight, onClose }: { insight: Insight; onClose: () => 
 
 // ---- weekly limit ----
 
-function WeeklyCard({ pace }: { pace: PaceView | null }) {
+function WeeklyCard({ paces }: { paces: PaceView[] }) {
   const tip = useTooltip();
   const [hover, setHover] = useState<number | null>(null);
+  // Starts on the account closest to its limit; the choice holds while that account has a week.
+  const [chosen, setChosen] = useState<string | null>(null);
+  const pace = paces.find((p) => p.key === chosen) ?? paces[0];
   if (!pace) {
     return (
       <Card title="Weekly limit" sub="5-hour sessions and weekly limits">
@@ -209,7 +212,19 @@ function WeeklyCard({ pace }: { pace: PaceView | null }) {
   }
   const dateAt = (ts: number) => dateText(new Date(ts * 1000), { month: "short", day: "numeric" });
   return (
-    <Card title={pace.title} sub={pace.sub}>
+    <Card
+      title={pace.title}
+      sub={pace.sub}
+      actions={paces.length > 1 ? (
+        <Select aria-label="Account" value={pace.key} onChange={(e) => { setChosen(e.target.value); setHover(null); }}>
+          {[...new Set(paces.map((p) => p.tool))].map((tool) => (
+            <optgroup key={tool} label={toolName(tool)}>
+              {paces.filter((p) => p.tool === tool).map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
+            </optgroup>
+          ))}
+        </Select>
+      ) : undefined}
+    >
       {pace.line.length > 0 && (
         <div className="ins-pace">
           <div className="ins-pace-y" aria-hidden="true">

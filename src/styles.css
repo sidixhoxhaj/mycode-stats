@@ -117,6 +117,7 @@ html.mac .shell.collapsed .page-head { padding-left: max(86px, calc((100% - var(
 /* ---- layout helpers ---- */
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .grid-2-1 { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; }
+.grid-3-2 { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .grid-1-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 16px; }
 .card-foot { margin-top: 12px; display: flex; justify-content: flex-start; }
@@ -340,7 +341,7 @@ html.mac .shell.collapsed .page-head { padding-left: max(86px, calc((100% - var(
 .push-left { margin-right: auto; }
 
 @media (max-width: 1100px) {
-  .grid-2-1, .grid-1-2, .grid-3, .grid-2 { grid-template-columns: minmax(0, 1fr); }
+  .grid-2-1, .grid-1-2, .grid-3-2, .grid-3, .grid-2 { grid-template-columns: minmax(0, 1fr); }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -684,3 +685,6 @@ html[data-platform="windows"] .tray-icon-btn { border-radius: 6px; background: v
 .limit-weeks > h3 { margin: 0 0 8px; font-size: var(--text-body); font-weight: 600; }
 /* Days and weeks still to come: the empty colour, fainter, so the year keeps its full shape. */
 .cal-grid i.upcoming { background: var(--empty); opacity: 0.45; }
+
+/* Settings → Devices: usage, then Remove for other devices. */
+.device-trailing { display: inline-flex; align-items: center; gap: 12px; }
