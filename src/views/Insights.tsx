@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { Dataset, Insight, UsageRecord } from "../types";
-import { type DayPoint, fmtTokens, toolName } from "../stats";
+import { type DayPoint, fmtTokens } from "../stats";
 import {
   GROUPS, type GroupId, type PaceView, type UnusualDay, caseText, fmtShare, groupOf, groupShares, textFor, unusualDay, weeklyPaces,
 } from "../insights";
@@ -217,11 +217,7 @@ function WeeklyCard({ paces }: { paces: PaceView[] }) {
       sub={pace.sub}
       actions={paces.length > 1 ? (
         <Select aria-label="Account" value={pace.key} onChange={(e) => { setChosen(e.target.value); setHover(null); }}>
-          {[...new Set(paces.map((p) => p.tool))].map((tool) => (
-            <optgroup key={tool} label={toolName(tool)}>
-              {paces.filter((p) => p.tool === tool).map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
-            </optgroup>
-          ))}
+          {paces.map((p) => <option key={p.key} value={p.key}>{p.account}</option>)}
         </Select>
       ) : undefined}
     >

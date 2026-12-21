@@ -1,7 +1,7 @@
 // Insights page: groups, texts, and the weekly pace and unusual-day maths (docs/INSIGHTS.md).
 // Rust sends only kinds and numbers; all wording lives here.
-import type { Insight, InsightCase, InsightKind, LimitWindow, Tool, UsageRecord } from "./types";
-import { ALL, type Filters, accountTotals, dayKey, dayStart, fmtDate, fmtTokens, limitGroups, toolName, tokensOf } from "./stats";
+import type { Insight, InsightCase, InsightKind, LimitWindow, UsageRecord } from "./types";
+import { ALL, type Filters, dayKey, dayStart, fmtDate, fmtTokens, limitGroups, toolName, tokensOf } from "./stats";
 import { dateText, timeText } from "./locale";
 
 export interface InsightStep {
@@ -251,10 +251,7 @@ export function caseText(kind: InsightKind, c: InsightCase): { label: string; su
 export interface PaceView {
   /** Which limit this is: tool and account, unique per card choice. */
   key: string;
-  tool: Tool;
-  /** "Work · me@example.com": the account, without the tool. */
-  name: string;
-  /** "Claude Code · Work · me@example.com". */
+  /** "Claude Code · me@example.com": the account the card talks about. */
   account: string;
   title: string;
   sub: string;
@@ -290,7 +287,6 @@ export function weeklyPaces(limits: LimitWindow[], records: UsageRecord[], now =
   const rows = limitGroups(limits, records, f, 0)
     .map((g) => g.week)
     .filter((w) => w !== null);
-  const profiles = new Map(accountTotals(records).map((a) => [`${a.tool}|${a.account}`, a.profile]));
   // A week that started at a usage reset is shorter: pace it over its own length.
   return rows
     .map((r) => {
@@ -301,9 +297,8 @@ export function weeklyPaces(limits: LimitWindow[], records: UsageRecord[], now =
     .sort((a, b) => b.pace - a.pace || b.r.w.used_percent - a.r.w.used_percent)
     .map(({ r, len, passed, pace }) => {
       const key = `${r.w.tool}|${r.w.account}`;
-      const profile = profiles.get(key);
-      const name = [profile, r.w.account || "Unknown account"].filter(Boolean).join(" · ");
-      return { key, tool: r.w.tool, name, account: `${toolName(r.w.tool)} · ${name}`, ...paceFor(r, records, len, passed, pace, now) };
+      const account = `${toolName(r.w.tool)} · ${r.w.account || "Unknown account"}`;
+      return { key, account, ...paceFor(r, records, len, passed, pace, now) };
     });
 }
 
@@ -314,7 +309,7 @@ function paceFor(
   passed: number,
   pace: number,
   now: number,
-): Omit<PaceView, "key" | "tool" | "name" | "account"> {
+): Omit<PaceView, "key" | "account"> {
   const used = r.w.used_percent;
   const resets = weekdayTime(r.w.resets_at);
   if (passed < 86400) {

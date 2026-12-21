@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Metric, Tool } from "../types";
 import { type DayPoint, type HourHabit, type LimitGroup, type LimitRow, fmt, fmtTokens, fmtAgo, fmtIn, fmtWhen } from "../stats";
-import { Card, MeterTile } from "../ui";
-import { dateText } from "../locale";
+import { Card, MeterTile, pressable } from "../ui";
+import { dateText, hourText, weekdayNames } from "../locale";
 
 // ---- shared hover tooltip ----
 
@@ -204,14 +204,15 @@ export function SeqLegend({ max, metric, maxText }: { max: number; metric: Metri
 
 // ---- weekday × hour heatmap ----
 
-const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-/** Every row of the year calendar is labelled, Monday first. */
-const CAL_DAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
+// Weekday names follow the OS language. Worked out when drawn: the OS formats load after this module.
+/** Every row of the year calendar is labelled: two letters, "MO", "TU"… */
+const calDays = () => weekdayNames().map((d) => d.slice(0, 2).toUpperCase());
 
 /** How regularly you use each hour of the week (colour), with its typical and all-time tokens (tooltip). */
 export function WeekHourHeatmap({ habits }: { habits: { grid: HourHabit[][]; weeks: number } }) {
   const tip = useTooltip();
   const { grid, weeks } = habits;
+  const DAYS = weekdayNames();
   const max = Math.max(0, ...grid.flat().map((c) => c.share));
   const pct = (x: number) => (x > 0 && x < 0.01 ? "<1%" : `${Math.round(x * 100)}%`);
   return (
@@ -219,7 +220,7 @@ export function WeekHourHeatmap({ habits }: { habits: { grid: HourHabit[][]; wee
       <div className="heat-grid">
         <span />
         {Array.from({ length: 24 }, (_, h) => (
-          <span key={h} className="axis hour">{h % 3 === 0 ? String(h).padStart(2, "0") : ""}</span>
+          <span key={h} className="axis hour">{h % 3 === 0 ? hourText(h) : ""}</span>
         ))}
         {grid.map((row, d) => (
           <Row key={d}>
@@ -231,7 +232,7 @@ export function WeekHourHeatmap({ habits }: { habits: { grid: HourHabit[][]; wee
                 onMouseMove={(e) =>
                   tip.show(e, (
                     <>
-                      <b>{DAYS[d]} {String(h).padStart(2, "0")}:00–{String(h + 1).padStart(2, "0")}:00</b>
+                      <b>{DAYS[d]} {hourText(h, true)}–{hourText((h + 1) % 24, true)}</b>
                       <div>Active <span>{pct(c.share)} of weeks</span></div>
                       {c.active > 0 && <div>Usually <span>{fmtTokens(c.typical)}</span></div>}
                       <div>All time <span>{fmtTokens(c.total)}</span></div>
@@ -282,7 +283,7 @@ export function Calendar({ values, year, metric }: { values: Map<string, number>
   return (
     <div className="calendar" onMouseLeave={tip.hide}>
       <div className="cal-body">
-        <div className="cal-days axis" aria-hidden="true"><span />{CAL_DAYS.map((d) => <span key={d}>{d}</span>)}</div>
+        <div className="cal-days axis" aria-hidden="true"><span />{calDays().map((d, i) => <span key={i}>{d}</span>)}</div>
         <div className="cal-main">
           <div className="cal-months" style={cols}>
             {months.map((m) => (
@@ -495,12 +496,25 @@ export function ShareBar({ share, label, color = "var(--bar)", textColor = "var(
 }
 
 /** Ranked rows. A bar's length is the row's share of `total`, the same number the tooltip shows. */
-export function RankRows({ items, total, metric, color = "var(--bar)", wideTip = false }: {
+/** Hover hint on a row that opens details: what it is, and that a click shows the rest. */
+export function PickHint({ name, amount }: { name: string; amount: string }) {
+  return (
+    <>
+      <b>{name}</b>
+      <div>Total <span>{amount}</span></div>
+      <div className="tip-hint">Click for details</div>
+    </>
+  );
+}
+
+export function RankRows({ items, total, metric, color = "var(--bar)", wideTip = false, onPick }: {
   items: RankItem[];
   total: number;
   metric: Metric | "count";
   color?: string;
   wideTip?: boolean;
+  /** Makes each row open its details. */
+  onPick?: (key: string) => void;
 }) {
   const tip = useTooltip(wideTip);
   // Track width on screen, so the list can tell whether every label fits inside its bar.
@@ -525,7 +539,10 @@ export function RankRows({ items, total, metric, color = "var(--bar)", wideTip =
       {items.map((it) => (
         <li
           key={it.key}
-          onMouseMove={(e) => tip.show(e, it.tip ?? <><b>{it.key}</b><div>Total <span>{it.text ?? show(it.value)}</span></div><div>Share <span>{total ? Math.round((it.value / total) * 100) : 0}%</span></div></>)}
+          {...(onPick ? pressable(() => { tip.hide(); onPick(it.key); }, `${it.key}, ${it.text ?? show(it.value)}: details`) : {})}
+          onMouseMove={(e) => tip.show(e, onPick
+            ? <PickHint name={it.key} amount={it.text ?? show(it.value)} />
+            : it.tip ?? <><b>{it.key}</b><div>Total <span>{it.text ?? show(it.value)}</span></div><div>Share <span>{total ? Math.round((it.value / total) * 100) : 0}%</span></div></>)}
         >
           <span className="rank-name">{it.key}</span>
           <RankBar share={shareOf(it)} color={color} inside={inside} />

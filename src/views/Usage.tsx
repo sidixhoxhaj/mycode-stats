@@ -1,15 +1,16 @@
 import { useMemo, useState } from "react";
 import type { Dataset, Session, UsageRecord } from "../types";
 import {
-  ALL, type Filters, type SessionRow, accountTotals, applyFilters, byDay, featureUse, fmtCost, fmtModel, fmtSpan, fmtDuration, fmtTokens, groupBy, limitGroups, toolCalls, toolName, topSessions, usageYears,
+  ALL, type Filters, type SessionRow, accountTotals, applyFilters, byDay, featureUse, fmtModel, fmtTokens, groupBy, limitGroups, toolCalls, toolName, topSessions, usageYears,
   weekHourHabits,
 } from "../stats";
 import { Uses } from "../components/Uses";
-import { Calendar, RankRows, WeekCalendar, WeekHourHeatmap, useTooltip } from "../components/Charts";
+import { Calendar, PickHint, RankRows, WeekCalendar, WeekHourHeatmap, useTooltip } from "../components/Charts";
 import { Screen } from "../components/Screen";
-import { DevicePicker } from "../components/Filters";
+import { AccountPicker, DevicePicker } from "../components/Filters";
+import { FeatureDialog, ModelDialog, SessionDialog } from "../components/Details";
 import type { FilterOptions } from "../App";
-import { Card, ListRow, Pager, Select, ToolTile, usePages } from "../ui";
+import { Card, ListRow, Pager, Select, ToolTile, pressable, usePages } from "../ui";
 
 /** Activity: all time, so it shows habits rather than a single range. */
 export function Usage({ data, records, sessions, f, set, options }: {
@@ -37,6 +38,10 @@ export function Usage({ data, records, sessions, f, set, options }: {
     [data?.limits, records, f],
   );
   const [limitKey, setLimitKey] = useState("");
+  /** The session, model, MCP server or skill whose details are open. */
+  const [open, setOpen] = useState<
+    { kind: "session"; row: SessionRow } | { kind: "model" | "mcp" | "skills"; name: string } | null
+  >(null);
   const limit = limits.find((g) => `${g.tool}|${g.account}` === limitKey) ?? limits[0];
   const [limitYear, setLimitYear] = useState(() => new Date().getFullYear());
   const limitYears = useMemo(() => {
@@ -58,7 +63,12 @@ export function Usage({ data, records, sessions, f, set, options }: {
     <Screen
       title="Activity"
       sub="All time · when and how you use your tools"
-      controls={<DevicePicker f={f} set={set} machines={options.machines} local={options.local} />}
+      controls={
+        <>
+          <DevicePicker f={f} set={set} machines={options.machines} local={options.local} />
+          <AccountPicker f={f} set={set} profiles={options.profiles} accounts={options.accounts} />
+        </>
+      }
     >
       <div className="grid-2-1">
         <Card title="Time of day" sub="How often you work at each hour · point at one for its tokens">
@@ -118,12 +128,16 @@ export function Usage({ data, records, sessions, f, set, options }: {
 
       <div className="grid-3">
         <Card title="Models" sub="Tokens per model" actions={<Pager name="models" pages={modP} />}>
-          <RankRows items={modP.items.map((g) => ({ key: g.key, value: g.tokens }))} total={modTotal} metric="tokens" />
+          <RankRows items={modP.items.map((g) => ({ key: g.key, value: g.tokens }))} total={modTotal} metric="tokens" onPick={(name) => setOpen({ kind: "model", name })} />
         </Card>
         <Card title="Top sessions" sub="Most tokens in one session" actions={<Pager name="top sessions" pages={sesP} />}>
           <ul className="sessions-list use-list" onMouseLeave={sesTip.hide}>
             {sesP.items.map((s) => (
-              <li key={s.key} onMouseMove={(e) => sesTip.show(e, <SessionTip s={s} multiMachine={multiMachine} />)}>
+              <li
+                key={s.key}
+                {...pressable(() => { sesTip.hide(); setOpen({ kind: "session", row: s }); }, `${s.project || "(no folder)"}, ${fmtTokens(s.tokens)} tokens: details`)}
+                onMouseMove={(e) => sesTip.show(e, <PickHint name={s.project || "(no folder)"} amount={`${fmtTokens(s.tokens)} tokens`} />)}
+              >
                 {/* One line: date, length and device are in the tooltip. */}
                 <span className="ui-row-text"><span>{s.project}</span></span>
                 <b>{fmtTokens(s.tokens)}</b>
@@ -138,60 +152,13 @@ export function Usage({ data, records, sessions, f, set, options }: {
         </Card>
       </div>
 
-      <Uses uses={uses} label="What you use" branches={false} columns={3} projects />
+      <Uses uses={uses} label="What you use" branches={false} columns={3} projects onPick={(kind, name) => setOpen({ kind, name })} />
+
+      {open?.kind === "session" && <SessionDialog row={open.row} records={view} multiMachine={multiMachine} onClose={() => setOpen(null)} />}
+      {open?.kind === "model" && <ModelDialog name={open.name} records={view} onClose={() => setOpen(null)} />}
+      {(open?.kind === "mcp" || open?.kind === "skills") && (
+        <FeatureDialog kind={open.kind} name={open.name} records={view} sessions={sessions} onClose={() => setOpen(null)} />
+      )}
     </Screen>
   );
 }
-
-/** "check 12, new-adr 3 +2": the most used names of one kind in a session. */
-function topNames(m?: Record<string, number>, n = 3): string {
-  const e = Object.entries(m ?? {}).sort((a, b) => b[1] - a[1]);
-  const shown = e.slice(0, n).map(([k, v]) => `${k} ${v.toLocaleString()}`).join(", ");
-  return e.length > n ? `${shown} +${e.length - n}` : shown;
-}
-
-/** One session: when, how big, on what, and what it used. */
-function SessionTip({ s, multiMachine }: { s: SessionRow; multiMachine: boolean }) {
-  const f = s.session?.features;
-  const calls = Object.values(s.session?.tool_calls ?? {}).reduce((a, n) => a + n, 0);
-  const used = [
-    ["Skills", topNames(f?.skills)],
-    ["Subagents", topNames(f?.agents)],
-    ["MCP", topNames(f?.mcp)],
-    ["Commands", topNames(f?.commands)],
-  ].filter(([, v]) => v);
-  const about = [
-    ["Branch", s.session?.git_branch ?? ""],
-    ["Account", `${s.profile ? `${s.profile} · ` : ""}${s.account}`],
-    ["Device", multiMachine ? s.machine : ""],
-  ].filter(([, v]) => v);
-  return (
-    <article className="ftip">
-      <header>
-        <b>{s.project || "(no folder)"}</b>
-        <span>{s.tool === "claude-code" ? "Claude Code" : "Codex"}</span>
-      </header>
-      <p className="ftip-amount">{fmtSpan(s.start, s.end, "session")}</p>
-      <dl className="ftip-stats">
-        <div><dt>Tokens</dt><dd>{fmtTokens(s.tokens)}</dd></div>
-        <div><dt>Cost</dt><dd>{fmtCost(s.cost)}</dd></div>
-        <div><dt>Duration</dt><dd>{fmtDuration(s.end - s.start)}</dd></div>
-        <div><dt>Main model</dt><dd>{fmtModel(s.model)}</dd></div>
-        <div><dt>Tool calls</dt><dd>{calls.toLocaleString()}</dd></div>
-        <div><dt>In subagents</dt><dd>{Math.round(s.subagentShare * 100)}%</dd></div>
-      </dl>
-      {about.length > 0 && (
-        <section>
-          <ul>{about.map(([k, v]) => <li key={k} className="ftip-kv"><span>{k}</span><span className="ftip-name">{v}</span></li>)}</ul>
-        </section>
-      )}
-      {used.length > 0 && (
-        <section>
-          <h6>Used</h6>
-          <ul>{used.map(([k, v]) => <li key={k} className="ftip-kv"><span>{k}</span><span className="ftip-name">{v}</span></li>)}</ul>
-        </section>
-      )}
-    </article>
-  );
-}
-

@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { type FeatureUse, type ProjectCount, fmtCost, fmtTokens } from "../stats";
 import type { Tool } from "../types";
-import { RankRows, useTooltip } from "./Charts";
-import { Card, Pager, usePages } from "../ui";
+import { PickHint, RankRows, useTooltip } from "./Charts";
+import { Card, Pager, pressable, usePages } from "../ui";
 
 /** One row of a card: a count (in `tokens`), with what the tooltip shows about it. */
 interface Item {
@@ -28,6 +28,8 @@ interface CardSpec {
   hooks?: boolean;
   /** The plain chart tooltip (total and share) instead of the detailed one. */
   plain?: boolean;
+  /** Rows open a details dialog of this kind. */
+  pick?: "mcp" | "skills";
 }
 
 const MAX_PROJECTS = 5;
@@ -146,8 +148,10 @@ function HookTip({ item, total, showProjects }: { item: Item; total: number; sho
 }
 
 /** Cards for skills, subagents, MCP servers, commands, hooks, effort and (optionally) branches. */
-export function Uses({ uses, label, branches = true, columns = 2, projects = false, bare = false }: {
+export function Uses({ uses, label, branches = true, columns = 2, projects = false, bare = false, onPick }: {
   uses: FeatureUse;
+  /** Skills and MCP servers open their details. */
+  onPick?: (kind: "mcp" | "skills", name: string) => void;
   label: string;
   branches?: boolean;
   columns?: 2 | 3;
@@ -158,9 +162,9 @@ export function Uses({ uses, label, branches = true, columns = 2, projects = fal
 }) {
   const hooks: Item[] = uses.hooks.map((h) => ({ key: h.key, tokens: h.runs, failed: h.failed, where: h.where, projects: h.projects }));
   const cards: CardSpec[] = [
-    { title: "Skills", sub: "Times run", unit: "runs", items: uses.skills, list: true },
+    { title: "Skills", sub: "Times run", unit: "runs", items: uses.skills, list: true, pick: "skills" },
     { title: "Subagents", sub: "Times started", unit: "starts", items: uses.agents },
-    { title: "MCP servers", sub: "Tool calls", unit: "calls", items: uses.mcp, list: true },
+    { title: "MCP servers", sub: "Tool calls", unit: "calls", items: uses.mcp, list: true, pick: "mcp" },
     { title: "Commands", sub: "Slash commands you typed", unit: "times", items: uses.commands },
     { title: "Hooks", sub: "Runs that left a trace in the log", unit: "runs", items: hooks, list: true, hooks: true },
     {
@@ -171,15 +175,16 @@ export function Uses({ uses, label, branches = true, columns = 2, projects = fal
   ];
   const shown = cards.filter((c) => c.items.length);
   if (!shown.length) return null;
-  if (bare) return <>{shown.map((c) => <UseCard key={c.title} card={c} projects={projects} />)}</>;
+  if (bare) return <>{shown.map((c) => <UseCard key={c.title} card={c} projects={projects} onPick={onPick} />)}</>;
   return (
     <section aria-label={label} className={`grid-${columns}`}>
-      {shown.map((c) => <UseCard key={c.title} card={c} projects={projects} />)}
+      {shown.map((c) => <UseCard key={c.title} card={c} projects={projects} onPick={onPick} />)}
     </section>
   );
 }
 
-function UseList({ items, unit, total, projects, hooks = false }: {
+function UseList({ items, unit, total, projects, hooks = false, onPick }: {
+  onPick?: (name: string) => void;
   items: Item[];
   unit?: string;
   total: number;
@@ -193,9 +198,12 @@ function UseList({ items, unit, total, projects, hooks = false }: {
       {items.map((g) => (
         <li
           key={g.key}
-          onMouseMove={(e) => tip.show(e, hooks
-            ? <HookTip item={g} total={total} showProjects={projects} />
-            : <FeatureTip item={g} unit={unit} total={total} showProjects={projects} />)}
+          {...(onPick ? pressable(() => { tip.hide(); onPick(g.key); }, `${g.key}, ${g.tokens.toLocaleString()} ${unit ?? ""}: details`) : {})}
+          onMouseMove={(e) => tip.show(e, onPick
+            ? <PickHint name={g.key} amount={`${g.tokens.toLocaleString()} ${unit ?? ""}`.trim()} />
+            : hooks
+              ? <HookTip item={g} total={total} showProjects={projects} />
+              : <FeatureTip item={g} unit={unit} total={total} showProjects={projects} />)}
         >
           {/* One line: source, projects and failures are in the tooltip. */}
           <span className="ui-row-text"><span>{g.key}</span></span>
@@ -207,14 +215,14 @@ function UseList({ items, unit, total, projects, hooks = false }: {
   );
 }
 
-function UseCard({ card, projects }: { card: CardSpec; projects: boolean }) {
+function UseCard({ card, projects, onPick }: { card: CardSpec; projects: boolean; onPick?: (kind: "mcp" | "skills", name: string) => void }) {
   const { title, sub, unit, items } = card;
   const pages = usePages(items, 5);
   const total = items.reduce((a, g) => a + g.tokens, 0);
   if (card.list) {
     return (
       <Card title={title} sub={sub} actions={<Pager name={title.toLowerCase()} pages={pages} />}>
-        <UseList items={pages.items} unit={unit} total={total} projects={projects} hooks={card.hooks} />
+        <UseList items={pages.items} unit={unit} total={total} projects={projects} hooks={card.hooks} onPick={onPick && card.pick ? (name) => onPick(card.pick!, name) : undefined} />
       </Card>
     );
   }

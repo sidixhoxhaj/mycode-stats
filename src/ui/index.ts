@@ -15,3 +15,4 @@ export { MeterTile } from "./molecules/MeterTile";
 export { ListRow } from "./molecules/ListRow";
 export { PageNav, Pager, usePages } from "./molecules/Pager";
 export { Dialog } from "./molecules/Dialog";
+export { pressable } from "./pressable";

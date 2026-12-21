@@ -88,6 +88,8 @@
   --meter-claude: var(--blue-800);
   --meter-codex: var(--blue-600);
   --bar: var(--blue-700);
+  /* Token kinds in one stacked bar (details dialogs): one hue, dark to light. */
+  --mix-1: var(--blue-900); --mix-2: var(--blue-700); --mix-3: var(--blue-400); --mix-4: var(--blue-200); --mix-5: var(--blue-100);
   --bar-text: #ffffff;        /* label inside a bar: 5.4:1 on --bar */
   --seq-0: var(--blue-100); --seq-1: var(--blue-200); --seq-2: var(--blue-300); --seq-3: var(--blue-400);
   --seq-4: var(--blue-500); --seq-5: var(--blue-800); --seq-6: var(--blue-900);
@@ -104,7 +106,6 @@
   --bad-zone-title: #a1261e;
   --warn: #a15c00;
   --good: var(--tint-green); /* savings, "less usage" */
-  --sync-on: #32ade6;        /* the sync icon when sync is on */
 
   /* tinted icon circles and badges: background, ink */
   --tint-blue-bg: #e4f3fb;   --tint-blue: #0a6c96;
@@ -159,6 +160,7 @@
     --meter-claude: var(--blue-300);
     --meter-codex: var(--blue-100);
     --bar: var(--blue-400);
+    --mix-1: var(--blue-100); --mix-2: var(--blue-300); --mix-3: var(--blue-500); --mix-4: var(--blue-700); --mix-5: var(--blue-900);
     --bar-text: #00224d;      /* about 5:1 on --bar; white would be 3.3:1 */
     --seq-0: var(--blue-900); --seq-1: var(--blue-800); --seq-2: var(--blue-600); --seq-3: var(--blue-400);
     --seq-4: var(--blue-300); --seq-5: var(--blue-200); --seq-6: var(--blue-100);
@@ -171,7 +173,6 @@
     --bad-zone-edge: #6b2c27;
     --bad-zone-title: #ff8a80;
     --warn: #f0b35a;
-    --sync-on: #2a9fd6;
     --tint-blue-bg: #13303d;   --tint-blue: #7cc8ec;
     --tint-green-bg: #12302a;  --tint-green: #6fd3a8;
     --tint-purple-bg: #29264d; --tint-purple: #b7b1f7;
