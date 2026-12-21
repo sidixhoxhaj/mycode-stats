@@ -78,11 +78,15 @@ export const SyncIcon = () => (
 );
 
 /** The app's mark: three bars, as in the menu bar icon. */
-export const BarsMark = () => (
-  <svg className="mark" viewBox="0 0 36 36" aria-hidden="true">
-    <rect x="6" y="18" width="6.5" height="12" rx="2" />
-    <rect x="14.75" y="11" width="6.5" height="19" rx="2" />
-    <rect x="23.5" y="5" width="6.5" height="25" rx="2" />
+/** The brand mark: a token (a coin) with three rising bars cut out. Same shape as the app icon
+ * (scripts/make-icons.py). Takes the text color. */
+export const TokenMark = () => (
+  <svg className="mark" viewBox="0 0 64 64" aria-hidden="true">
+    <path
+      fillRule="evenodd"
+      d="M32 6a26 26 0 1 1 0 52a26 26 0 1 1 0-52ZM22.25 34a3.5 3.5 0 0 0-3.5 3.5v3a3.5 3.5 0 0 0 7 0v-3a3.5 3.5 0 0 0-3.5-3.5ZM32 27a3.5 3.5 0 0 0-3.5 3.5v10a3.5 3.5 0 0 0 7 0v-10A3.5 3.5 0 0 0 32 27ZM41.75 20a3.5 3.5 0 0 0-3.5 3.5v17a3.5 3.5 0 0 0 7 0v-17a3.5 3.5 0 0 0-3.5-3.5Z"
+      fill="currentColor"
+    />
   </svg>
 );
 
@@ -202,5 +206,11 @@ export const PowerIcon = () => (
 export const CheckIcon = () => (
   <Svg>
     <path d="m5 10.4 3.2 3.1L15 6.6" />
+  </Svg>
+);
+
+export const CloseIcon = () => (
+  <Svg>
+    <path d="m5.5 5.5 9 9M14.5 5.5l-9 9" />
   </Svg>
 );
