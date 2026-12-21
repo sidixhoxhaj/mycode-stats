@@ -139,7 +139,7 @@ export const api = {
   onTrayOpened(fn: () => void): () => void {
     return on<null>("tray-opened", fn);
   },
-  async trayAction(action: "open" | "hide" | "refresh"): Promise<void> {
+  async trayAction(action: "open" | "hide" | "refresh" | "quit"): Promise<void> {
     if (inTauri) await call("tray_action", { action });
   },
   async trayResize(height: number): Promise<void> {
@@ -148,7 +148,7 @@ export const api = {
   async confirm(message: string): Promise<boolean> {
     if (!inTauri) return window.confirm(message);
     const { ask } = await import("@tauri-apps/plugin-dialog");
-    return ask(message, { title: "MyCode Stats", kind: "warning" });
+    return ask(message, { title: "Token Usage", kind: "warning" });
   },
 };
 

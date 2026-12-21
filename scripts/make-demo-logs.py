@@ -2,7 +2,7 @@
 """Writes fake Claude Code and Codex logs to a folder, for trying the app.
 
     python3 scripts/make-demo-logs.py /tmp/demo-home
-    HOME=/tmp/demo-home cargo run -p mycode-core --bin mycode-stats-cli -- --json --offline > public/demo.json
+    HOME=/tmp/demo-home cargo run -p tokenusage-core --bin tokenusage-cli -- --json --offline > public/demo.json
     python3 scripts/make-demo-logs.py --add-history public/demo.json
 
 The last step adds past Claude Code weeks. The app keeps those itself while it runs (Claude Code only
@@ -242,7 +242,7 @@ for d in range(150, -1, -1):
 # Claude Code plan limits, as its status line would save them (see crates/core/src/limits.rs).
 five_end = now + timedelta(hours=2, minutes=40)
 week_end = (now + timedelta(days=(3 - now.weekday()) % 7 or 7)).replace(hour=9, minute=0, second=0, microsecond=0)
-with open(os.path.join(home, ".claude", "mycode-stats-limits.json"), "w") as f:
+with open(os.path.join(home, ".claude", "tokenusage-limits.json"), "w") as f:
     json.dump({"rate_limits": {
         "five_hour": {"used_percentage": 38.5, "resets_at": int(five_end.timestamp())},
         "seven_day": {"used_percentage": 61.0, "resets_at": int(week_end.timestamp())},

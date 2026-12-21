@@ -1,6 +1,6 @@
 # Insights: build spec
 
-A new **Insights** page for MyCode Stats. It reads the local logs, finds habits that waste tokens, and
+A new **Insights** page for Token Usage. It reads the local logs, finds habits that waste tokens, and
 says what to do about each one. This file has everything needed to build it.
 
 Save it as `docs/INSIGHTS.md`. Read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/LOG-FORMATS.md` and
@@ -543,7 +543,7 @@ Phases 1–3 show this device's insights only. To show other devices, sync numbe
 `updated_at` trigger, the index, nothing for `anon`):
 
 ```sql
-create table if not exists public.mycode_insights (
+create table if not exists public.tokenusage_insights (
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   machine text not null,
   tool text not null check (tool in ('claude-code', 'codex')),
@@ -562,7 +562,7 @@ create table if not exists public.mycode_insights (
 - An insight that's gone must disappear: after a push, delete this machine's rows that weren't in it.
 - "All devices": weigh each device's share by its part of the total cost, then add up equal
   `kind + tool + project`.
-- Popup for another device: no cases. Say "Open MyCode Stats on <device> to see where".
+- Popup for another device: no cases. Say "Open Token Usage on <device> to see where".
 - The existing Supabase project needs this migration. **Ask the user before running it.**
 
 ## 11. Order of work
@@ -600,8 +600,8 @@ Before finishing each phase, run `/check`:
 
 ```sh
 cargo fmt --all -- --check
-cargo test -p mycode-core
-cargo check -p mycode-stats
+cargo test -p tokenusage-core
+cargo check -p tokenusage
 npm run build
 ```
 

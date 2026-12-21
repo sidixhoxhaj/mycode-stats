@@ -473,7 +473,7 @@ mod tests {
 
     #[test]
     fn finds_project_user_plugin_account_and_built_in_items() {
-        let base = std::env::temp_dir().join(format!("mycode-origins-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("tokenusage-origins-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let root = base.join(".claude-work");
         let proj = base.join("code").join("app");

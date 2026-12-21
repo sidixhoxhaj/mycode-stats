@@ -38,7 +38,7 @@ export function Sidebar({ view, onView, device, rangeLabel, status, loading, onR
       {/* macOS draws its window buttons here (overlay title bar), so the toggle sits right. */}
       <div className={`sb-top sb-top--${platform}`} data-tauri-drag-region>{toggle}</div>
       <div className="sb-identity" data-tauri-drag-region>
-        <b>MyCode Stats</b>
+        <b>Token Usage</b>
         <span><LaptopIcon />{device}</span>
       </div>
       <div className="sb-nav">

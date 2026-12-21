@@ -3,7 +3,7 @@
   "app": {
     "windows": [
       {
-        "title": "MyCode Stats",
+        "title": "Token Usage",
         "width": 1280,
         "height": 860,
         "minWidth": 900,

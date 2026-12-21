@@ -5,7 +5,7 @@ Humans: see [README.md](README.md).
 
 ## What this is
 
-`mycode-stats` is a desktop app (Tauri 2: Rust + React) that reads the local session logs of
+`tokenusage` is a desktop app (Tauri 2: Rust + React) that reads the local session logs of
 **Claude Code** and **Codex**, and shows usage and API-equivalent token cost. It can split usage into
 profiles (work/personal) and optionally sync counts between machines through Supabase.
 
@@ -39,25 +39,25 @@ src/                  React UI (no chart library)
                         platform.ts, atoms/ (Button, Switch…), molecules/ (Card, Stat, Dialog…), ui.css
   components/           Organisms: Sidebar, Screen (page header + scroll), Filters, Charts.tsx (SVG)
   views/                Screens: Overview, Usage (Activity), Projects, Insights, Settings, Onboarding
-supabase/migrations/  Database schema (tables prefixed mycode_)
+supabase/migrations/  Database schema (tables prefixed tokenusage_)
 scripts/              Demo log generator, icon builder, release manifest (signature check)
 ```
 
 ## Commands
 
 ```sh
-cargo test -p mycode-core          # unit + fixture tests (fast, no UI deps)
+cargo test -p tokenusage-core          # unit + fixture tests (fast, no UI deps)
 npm run build                      # type-check + build the UI
 npm run tauri dev                  # run the app
 npm run tauri build                # installer for this OS
-cargo run -p mycode-core --bin mycode-stats-cli            # summary of this machine
-cargo run -p mycode-core --bin mycode-stats-cli -- --json  # full dataset as JSON
+cargo run -p tokenusage-core --bin tokenusage-cli            # summary of this machine
+cargo run -p tokenusage-core --bin tokenusage-cli -- --json  # full dataset as JSON
 ```
 
 UI preview without Tauri: generate demo data (see README → Development), then `npm run dev`.
 
-Before finishing any change, run `cargo test -p mycode-core` and `npm run build`. If you touched
-`src-tauri`, also run `cargo check -p mycode-stats`.
+Before finishing any change, run `cargo test -p tokenusage-core` and `npm run build`. If you touched
+`src-tauri`, also run `cargo check -p tokenusage`.
 
 ## Rules
 

@@ -1,11 +1,11 @@
-//! Terminal summary of local usage. `mycode-stats-cli --json` prints the full dataset.
+//! Terminal summary of local usage. `tokenusage-cli --json` prints the full dataset.
 
-use mycode_core::profiles::ProfileSettings;
-use mycode_core::{
+use std::collections::HashMap;
+use tokenusage_core::profiles::ProfileSettings;
+use tokenusage_core::{
     apply_pricing, insights, machine_name, model::*, os_name, pricing::Pricing, sources, Resolver,
     Scanner,
 };
-use std::collections::HashMap;
 
 fn fmt_tokens(n: u64) -> String {
     match n {
@@ -67,7 +67,7 @@ fn main() {
     // Insights reuse the scanner's file cache; timed, as the target is under a second.
     let started = std::time::Instant::now();
     let files = scanner.steps(&srcs);
-    let mut found = insights::compute(&files, &pricing, &machine, mycode_core::now());
+    let mut found = insights::compute(&files, &pricing, &machine, tokenusage_core::now());
     // Cases name local files and commands: only with --cases, so a JSON dump doesn't carry them.
     if !args.iter().any(|a| a == "--cases") {
         for i in &mut found {
@@ -78,7 +78,7 @@ fn main() {
 
     if json {
         let ds = Dataset {
-            generated_at: mycode_core::now(),
+            generated_at: tokenusage_core::now(),
             machine: machine.clone(),
             machines: vec![MachineInfo {
                 name: machine,
@@ -103,7 +103,7 @@ fn main() {
         return;
     }
 
-    println!("MyCode Stats on {machine} (prices: {})", pricing.source);
+    println!("Token Usage on {machine} (prices: {})", pricing.source);
     for s in &local.sources {
         println!(
             "  {:?} {} [{}] {} files",

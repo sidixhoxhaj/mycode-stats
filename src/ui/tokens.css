@@ -7,7 +7,7 @@
  *   3. Platform  html[data-platform="macos|windows|linux"] remaps the semantic layer so one
  *                component tree looks native on each OS. Set by src/ui/platform.ts.
  *
- * Light and dark follow the system setting. Source: the "MyCode Stats – current design" canvas.
+ * Light and dark follow the system setting. Source: the "Token Usage – current design" canvas.
  * See docs/adr/0013-shared-ui-kit-platform-themes.md.
  */
 
@@ -83,6 +83,10 @@
   --series-codex: var(--blue-300);
   /* Text on a series fill. */
   --series-claude-text: #ffffff; --series-codex-text: #00224d;
+  /* Thin limit meters (menu bar popover): each fill is at least 3:1 on its track, on a white or grey
+     background behind the popover. Claude still the darker one. */
+  --meter-claude: var(--blue-800);
+  --meter-codex: var(--blue-600);
   --bar: var(--blue-700);
   --bar-text: #ffffff;        /* label inside a bar: 5.4:1 on --bar */
   --seq-0: var(--blue-100); --seq-1: var(--blue-200); --seq-2: var(--blue-300); --seq-3: var(--blue-400);
@@ -152,6 +156,8 @@
     --series-claude: var(--blue-400);
     --series-codex: var(--blue-200);
     --series-claude-text: #00224d; --series-codex-text: #00224d;
+    --meter-claude: var(--blue-300);
+    --meter-codex: var(--blue-100);
     --bar: var(--blue-400);
     --bar-text: #00224d;      /* about 5:1 on --bar; white would be 3.3:1 */
     --seq-0: var(--blue-900); --seq-1: var(--blue-800); --seq-2: var(--blue-600); --seq-3: var(--blue-400);

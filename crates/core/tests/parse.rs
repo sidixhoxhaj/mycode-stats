@@ -1,11 +1,11 @@
-use mycode_core::model::Tool;
-use mycode_core::profiles::{LoginEvent, ProfileSettings, Rule, RuleKind};
-use mycode_core::{sources::discover, DirSetting, Resolver, Scanner};
 use std::fs;
 use std::path::PathBuf;
+use tokenusage_core::model::Tool;
+use tokenusage_core::profiles::{LoginEvent, ProfileSettings, Rule, RuleKind};
+use tokenusage_core::{sources::discover, DirSetting, Resolver, Scanner};
 
 fn tmp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("mycode-test-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("tokenusage-test-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(&d).unwrap();
     d
@@ -207,7 +207,7 @@ fn shared_folder_split_by_login_and_path() {
 
 // ---- plan limits ----
 
-fn scan_codex(root: &std::path::Path) -> mycode_core::Local {
+fn scan_codex(root: &std::path::Path) -> tokenusage_core::Local {
     let srcs = discover(
         false,
         &[],
@@ -225,7 +225,7 @@ fn scan_codex(root: &std::path::Path) -> mycode_core::Local {
 
 #[test]
 fn codex_rate_limits_become_windows() {
-    use mycode_core::model::LimitKind;
+    use tokenusage_core::model::LimitKind;
     let root = tmp("codex-limits");
     let day = root.join("sessions").join("2026").join("01").join("05");
     fs::create_dir_all(&day).unwrap();
@@ -258,8 +258,8 @@ fn codex_rate_limits_become_windows() {
 
 #[test]
 fn claude_snapshot_is_read() {
-    use mycode_core::limits::{read_claude_snapshot, SNAPSHOT_FILE};
-    use mycode_core::model::LimitKind;
+    use tokenusage_core::limits::{read_claude_snapshot, SNAPSHOT_FILE};
+    use tokenusage_core::model::LimitKind;
     let root = tmp("claude-snap");
     assert!(read_claude_snapshot(&root).is_empty(), "no file");
     fs::write(root.join(SNAPSHOT_FILE), r#"{"cwd":"/x","rate_limits":{"five_hour":{"used_percentage":23.5,"resets_at":1738425600},"seven_day":{"used_percentage":41.2,"resets_at":1738857600}}}"#).unwrap();
@@ -277,7 +277,7 @@ fn claude_snapshot_is_read() {
 
 #[test]
 fn status_line_hook_round_trip() {
-    use mycode_core::limits::{hook_state, set_hook, HookState};
+    use tokenusage_core::limits::{hook_state, set_hook, HookState};
     let read = |p: &std::path::Path| fs::read_to_string(p.join("settings.json")).unwrap();
 
     // No settings file: hook added, then removed entirely.
@@ -318,8 +318,69 @@ fn status_line_hook_round_trip() {
 }
 
 #[test]
+fn status_line_moves_to_the_new_snapshot_name() {
+    use tokenusage_core::limits::{
+        hook_state, migrate_hook, read_claude_snapshot, set_hook, HookState, OLD_SNAPSHOT_FILE,
+        SNAPSHOT_FILE,
+    };
+    let read = |p: &std::path::Path| fs::read_to_string(p.join("settings.json")).unwrap();
+    let snapshot = r#"{"rate_limits":{"five_hour":{"used_percentage":12,"resets_at":1900000000}}}"#;
+
+    // Set up by an older version (save only): the old file is still read until it's moved.
+    let root = tmp("hook-rename");
+    let old = root.join(OLD_SNAPSHOT_FILE);
+    let cmd = format!("cat > '{}'", old.display().to_string().replace('\\', "/"));
+    fs::write(
+        root.join("settings.json"),
+        serde_json::json!({"statusLine": {"type": "command", "command": cmd}}).to_string(),
+    )
+    .unwrap();
+    fs::write(&old, snapshot).unwrap();
+    assert_eq!(read_claude_snapshot(&root).len(), 1);
+
+    assert!(migrate_hook(&root).unwrap());
+    let after = read(&root);
+    assert!(
+        after.contains(SNAPSHOT_FILE) && !after.contains(OLD_SNAPSHOT_FILE),
+        "{after}"
+    );
+    assert!(!old.exists());
+    assert_eq!(hook_state(&root), HookState::On);
+    assert!(!migrate_hook(&root).unwrap()); // only once
+                                            // Turning it off still restores a clean settings file.
+    set_hook(&root, false).unwrap();
+    assert!(!read(&root).contains("statusLine"));
+
+    // Wrapping another status line: only the file name changes, the user's command stays.
+    let root = tmp("hook-rename-wrap");
+    let old = root
+        .join(OLD_SNAPSHOT_FILE)
+        .display()
+        .to_string()
+        .replace('\\', "/");
+    let cmd = format!("tee '{old}' | (~/.claude/statusline.sh)");
+    fs::write(
+        root.join("settings.json"),
+        serde_json::json!({"statusLine": {"type": "command", "command": cmd}}).to_string(),
+    )
+    .unwrap();
+    assert!(migrate_hook(&root).unwrap());
+    assert!(read(&root).contains("| (~/.claude/statusline.sh)"));
+    set_hook(&root, false).unwrap();
+    assert!(
+        read(&root).contains(r#""command": "~/.claude/statusline.sh""#),
+        "{}",
+        read(&root)
+    );
+
+    // Nothing set up: nothing changes.
+    let root = tmp("hook-rename-none");
+    assert!(!migrate_hook(&root).unwrap());
+}
+
+#[test]
 fn history_keeps_deleted_logs_without_double_counting() {
-    use mycode_core::history;
+    use tokenusage_core::history;
     let root = tmp("history");
     let proj = root.join("projects").join("-Users-me-code-app");
     fs::create_dir_all(&proj).unwrap();
@@ -391,14 +452,14 @@ fn history_keeps_deleted_logs_without_double_counting() {
 
 /// An RFC 3339 time `ago` seconds before now, so steps stay inside the 31-day window.
 fn ago(secs: i64) -> String {
-    jiff::Timestamp::from_second(mycode_core::now() - secs)
+    jiff::Timestamp::from_second(tokenusage_core::now() - secs)
         .unwrap()
         .to_string()
 }
 
 #[test]
 fn claude_steps_from_tool_use_and_results() {
-    use mycode_core::parse::{parse_claude, StepKind};
+    use tokenusage_core::parse::{parse_claude, StepKind};
     let root = tmp("steps");
     let file = root.join("s9.jsonl");
     let t = ago(3600);
@@ -465,7 +526,7 @@ fn claude_steps_from_tool_use_and_results() {
 
 #[test]
 fn command_labels_drop_paths_and_secrets() {
-    use mycode_core::parse::command_label;
+    use tokenusage_core::parse::command_label;
     assert_eq!(command_label("npm test"), "npm test");
     assert_eq!(command_label("cd app && cargo test -p core"), "cargo test");
     assert_eq!(command_label("TOKEN=abc /usr/bin/git status"), "git status");
@@ -485,7 +546,7 @@ fn command_labels_drop_paths_and_secrets() {
 
 #[test]
 fn error_and_prompt_hashes_ignore_numbers() {
-    use mycode_core::parse::{error_hash, prompt_hash};
+    use tokenusage_core::parse::{error_hash, prompt_hash};
     assert_eq!(
         error_hash("Error at line 42, id deadbeef01"),
         error_hash("error at line 7, id 0badc0de99")
@@ -528,11 +589,11 @@ fn steps_come_from_the_scan_cache_with_resumed_copies() {
     );
     let files = scanner.steps(&srcs);
     assert_eq!(files.len(), 2);
-    let pricing = mycode_core::pricing::Pricing::builtin();
-    let found = mycode_core::insights::compute(&files, &pricing, "mac", mycode_core::now());
+    let pricing = tokenusage_core::pricing::Pricing::builtin();
+    let found = tokenusage_core::insights::compute(&files, &pricing, "mac", tokenusage_core::now());
     let long: Vec<_> = found
         .iter()
-        .filter(|i| i.kind == mycode_core::model::InsightKind::LongSession)
+        .filter(|i| i.kind == tokenusage_core::model::InsightKind::LongSession)
         .collect();
     assert_eq!(long.len(), 1);
     assert_eq!(
@@ -657,6 +718,6 @@ fn session_features_are_counted_once_and_keep_names_only() {
     }
     // Old sync caches without the new fields still load.
     let old = r#"{"machine":"m","tool":"claude-code","account":"a","project":"p","project_path":"","session_id":"s","start":0,"end":0,"tool_calls":{}}"#;
-    let s: mycode_core::model::Session = serde_json::from_str(old).unwrap();
+    let s: tokenusage_core::model::Session = serde_json::from_str(old).unwrap();
     assert!(s.git_branch.is_empty() && s.features == Default::default());
 }

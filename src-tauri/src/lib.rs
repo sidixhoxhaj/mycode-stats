@@ -1,20 +1,22 @@
 /// OS date and time formats for the UI.
 mod formats;
 
-use mycode_core::history::{self, History};
-use mycode_core::limits::{self, HookState};
-use mycode_core::model::{Dataset, LimitWindow, MachineInfo, SyncStatus, Tool};
-use mycode_core::pricing::Pricing;
-use mycode_core::profiles::{self, LoginEvent, ProfileSettings};
-use mycode_core::provision;
-use mycode_core::shared::{self, Step};
-use mycode_core::supabase::{self, AuthSession, SharedSetting, SupabaseConfig, SyncCache};
-use mycode_core::{apply_pricing, machine_name, os_name, sources, DirSetting, Resolver, Scanner};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
+use tokenusage_core::history::{self, History};
+use tokenusage_core::limits::{self, HookState};
+use tokenusage_core::model::{Dataset, LimitWindow, MachineInfo, SyncStatus, Tool};
+use tokenusage_core::pricing::Pricing;
+use tokenusage_core::profiles::{self, LoginEvent, ProfileSettings};
+use tokenusage_core::provision;
+use tokenusage_core::shared::{self, Step};
+use tokenusage_core::supabase::{self, AuthSession, SharedSetting, SupabaseConfig, SyncCache};
+use tokenusage_core::{
+    apply_pricing, machine_name, os_name, sources, DirSetting, Resolver, Scanner,
+};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
@@ -197,7 +199,7 @@ fn track_logins(app: &AppHandle, state: &AppState) -> Vec<LoginEvent> {
         );
     }
     let log = inner.logins.as_mut().unwrap();
-    let now = mycode_core::now();
+    let now = tokenusage_core::now();
     let mut changed = false;
     for src in srcs.iter().filter(|s| !s.manual_label) {
         changed |= profiles::track_login(
@@ -268,7 +270,7 @@ fn write_settings(app: &AppHandle, settings: &Settings) -> Result<(), String> {
 fn save_settings(app: AppHandle, mut settings: Settings) -> Result<(), String> {
     // Note when the settings shared with other devices change, so sync knows which copy is newer.
     let old = read_settings(&app);
-    let now = mycode_core::now();
+    let now = tokenusage_core::now();
     settings.shared_changed = old.shared_changed;
     if settings.profiles != old.profiles {
         settings.shared_changed.profiles = now;
@@ -291,7 +293,7 @@ fn sync_shared_settings(
     let remote = supabase::pull_settings(&settings.supabase, auth)?;
     let find = |k: &str| remote.iter().find(|r| r.key == k);
     let home = shared::home();
-    let now = mycode_core::now();
+    let now = tokenusage_core::now();
     let mut push = Vec::new();
     let mut changed = false;
 
@@ -541,7 +543,7 @@ fn update_limit_history(app: &AppHandle, new: Vec<LimitWindow>) -> Vec<LimitWind
         .unwrap_or_default();
     let before = all.clone();
     limits::merge(&mut all, new);
-    let keep_from = mycode_core::now() - 400 * 86400;
+    let keep_from = tokenusage_core::now() - 400 * 86400;
     all.retain(|w| w.resets_at >= keep_from);
     if all != before {
         let _ = write_private(&path, &serde_json::to_string(&all).unwrap_or_default());
@@ -635,7 +637,7 @@ fn update_error(e: tauri_plugin_updater::Error) -> String {
     use tauri_plugin_updater::Error as E;
     match e {
         E::Minisign(_) | E::SignatureUtf8(_) => {
-            "The download isn't signed by MyCode Stats, so it wasn't installed.".into()
+            "The download isn't signed by Token Usage, so it wasn't installed.".into()
         }
         E::Reqwest(e) => format!("Couldn't reach GitHub: {e}"),
         other => format!("Couldn't update: {other}"),
@@ -648,9 +650,9 @@ async fn check_update(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
     use tauri_plugin_updater::UpdaterExt;
     if manual_updates() {
         let current = app.package_info().version.to_string();
-        let latest = blocking(mycode_core::update::latest_version).await?;
+        let latest = blocking(tokenusage_core::update::latest_version).await?;
         return Ok(
-            mycode_core::update::is_newer(&latest, &current).then_some(UpdateInfo {
+            tokenusage_core::update::is_newer(&latest, &current).then_some(UpdateInfo {
                 version: latest,
                 notes: String::new(),
                 manual: true,
@@ -764,7 +766,7 @@ fn collect(app: &AppHandle, state: &AppState, do_sync: bool) -> Dataset {
     // Insights from this device's parsed logs: same file cache as the scan, in memory only.
     let insights = {
         let files = state.0.lock().unwrap().scanner.steps(&srcs);
-        mycode_core::insights::compute(&files, &pricing, &machine, mycode_core::now())
+        tokenusage_core::insights::compute(&files, &pricing, &machine, tokenusage_core::now())
     };
 
     let limits = update_limit_history(app, local.limits);
@@ -803,7 +805,7 @@ fn collect(app: &AppHandle, state: &AppState, do_sync: bool) -> Dataset {
             match supabase::sync(&settings.supabase, a, &mut cache, upload) {
                 Ok(n) => {
                     status.pushed_rows = n;
-                    status.last_push = mycode_core::now();
+                    status.last_push = tokenusage_core::now();
                 }
                 Err(e) => status.error = Some(e),
             }
@@ -843,7 +845,7 @@ fn collect(app: &AppHandle, state: &AppState, do_sync: bool) -> Dataset {
 
     let (est, unk) = apply_pricing(&mut records, &pricing);
     Dataset {
-        generated_at: mycode_core::now(),
+        generated_at: tokenusage_core::now(),
         machine,
         machines,
         sync: status,
@@ -922,6 +924,11 @@ struct TrayAccount {
     week: String,
     /// Current 5-hour limit use (0–100), if known.
     session: Option<f64>,
+    /// The popover's limit bars: weekly use and reset times, unix seconds.
+    session_resets: Option<i64>,
+    week_used: Option<f64>,
+    week_resets: Option<i64>,
+    has_limits: bool,
     limits: Vec<String>,
 }
 
@@ -947,7 +954,7 @@ fn tray_menu<R: tauri::Runtime, M: Manager<R>>(
     menu.append(&MenuItem::with_id(
         app,
         "title",
-        "MyCode Stats",
+        "Token Usage",
         false,
         None::<&str>,
     )?)?;
@@ -986,14 +993,42 @@ fn tray_menu<R: tauri::Runtime, M: Manager<R>>(
     menu.append(&MenuItem::with_id(
         app,
         "open",
-        "Open MyCode Stats",
+        "Open Token Usage",
         true,
         None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         "quit",
-        "Quit MyCode Stats",
+        "Quit Token Usage",
+        true,
+        None::<&str>,
+    )?)?;
+    Ok(menu)
+}
+
+/// The tray icon's right-click menu next to the popover (macOS and Windows).
+fn popover_context_menu<R: tauri::Runtime, M: Manager<R>>(
+    app: &M,
+) -> tauri::Result<tauri::menu::Menu<R>> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    let menu = Menu::new(app)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "open",
+        "Open Token Usage",
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "quit",
+        if cfg!(windows) {
+            "Exit Token Usage"
+        } else {
+            "Quit Token Usage"
+        },
         true,
         None::<&str>,
     )?)?;
@@ -1003,11 +1038,6 @@ fn tray_menu<R: tauri::Runtime, M: Manager<R>>(
 /// Updates the menu bar with the latest numbers.
 #[tauri::command]
 fn set_tray_summary(app: AppHandle, summary: TraySummary) -> Result<(), String> {
-    // macOS: today's tokens next to the menu bar icon.
-    #[cfg(target_os = "macos")]
-    if let Some(tray) = app.tray_by_id("main") {
-        let _ = tray.set_title(Some(summary.today.as_str()));
-    }
     if TRAY_POPOVER {
         let _ = app.emit_to("tray", "tray-summary", &summary);
     } else if let Some(tray) = app.tray_by_id("main") {
@@ -1024,7 +1054,7 @@ fn get_tray_summary() -> Option<TraySummary> {
     TRAY_SUMMARY.lock().unwrap().clone()
 }
 
-/// A popover button: open the app or refresh; or Escape (hide).
+/// A popover button: open the app, refresh or quit; or Escape (hide).
 #[tauri::command]
 fn tray_action(app: AppHandle, action: String) {
     // Refresh keeps the popover open: it shows the new numbers when they arrive.
@@ -1035,6 +1065,10 @@ fn tray_action(app: AppHandle, action: String) {
     hide_popover(&app);
     match action.as_str() {
         "hide" => {}
+        "quit" => {
+            QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
+            app.exit(0);
+        }
         _ => show_window(&app),
     }
 }
@@ -1126,7 +1160,7 @@ fn toggle_popover(app: &AppHandle, rect: tauri::Rect) {
 fn build_popover(app: &tauri::App) -> tauri::Result<()> {
     let mut b =
         tauri::WebviewWindowBuilder::new(app, "tray", tauri::WebviewUrl::App("index.html".into()))
-            .title("MyCode Stats")
+            .title("Token Usage")
             .inner_size(POPOVER_WIDTH, 360.0)
             .decorations(false)
             .resizable(false)
@@ -1158,8 +1192,8 @@ fn build_popover(app: &tauri::App) -> tauri::Result<()> {
 /// so it can keep tracking account switches. Clicking it shows today's usage.
 // ---- open at login (ADR 0021) ----
 //
-// macOS 13+ registers the app itself, so Login Items shows "MyCode Stats" with its icon. A launch
-// agent, which the plugin writes, shows up as the bare program "mycode-stats", and macOS ignores
+// macOS 13+ registers the app itself, so Login Items shows "Token Usage" with its icon. A launch
+// agent, which the plugin writes, shows up as the bare program "tokenusage", and macOS ignores
 // its bundle id unless the app is signed with a Developer ID. Everything else uses the plugin.
 
 #[cfg(target_os = "macos")]
@@ -1179,10 +1213,16 @@ mod login_item {
     /// The launch agent an older version of the app left, if any.
     fn old_agent(app: &AppHandle) -> Option<PathBuf> {
         let dir = app.path().home_dir().ok()?.join("Library/LaunchAgents");
-        ["MyCode Stats.plist", "com.sidixhoxhaj.mycodestats.plist"]
-            .iter()
-            .map(|f| dir.join(f))
-            .find(|f| f.exists())
+        // Names from before and after the rename to Token Usage (ADR 0025).
+        [
+            "Token Usage.plist",
+            "com.sidixhoxhaj.tokenusage.plist",
+            "MyCode Stats.plist",
+            "com.sidixhoxhaj.mycodestats.plist",
+        ]
+        .iter()
+        .map(|f| dir.join(f))
+        .find(|f| f.exists())
     }
 
     fn remove_old_agents(app: &AppHandle) -> Result<(), String> {
@@ -1202,8 +1242,7 @@ mod login_item {
         match item.status() {
             ServiceStatus::Enabled => remove_old_agents(app),
             ServiceStatus::RequiresApproval => Err(
-                "Turn on MyCode Stats in System Settings, General, Login Items & Extensions."
-                    .into(),
+                "Turn on Token Usage in System Settings, General, Login Items & Extensions.".into(),
             ),
             _ => Err(match result {
                 Err(e) => format!("macOS couldn't add the login item: {e}"),
@@ -1276,6 +1315,89 @@ fn set_autostart(app: AppHandle, on: bool) -> Result<(), String> {
     if on { item.enable() } else { item.disable() }.map_err(|e| e.to_string())
 }
 
+// ---- moving over from MyCode Stats (ADR 0025) ----
+
+/// The app's identifier before it was renamed to Token Usage. Its folders sit next to the new ones.
+const OLD_IDENTIFIER: &str = "com.sidixhoxhaj.mycodestats";
+
+/// Copies the old app's settings, history, login data, limit history and sync sign-in to the new
+/// folders, the first time the renamed app starts. A folder is copied only if the new one has none
+/// of the app's own files yet, so it happens once and never overwrites anything. The copy goes to a
+/// temporary folder first and is moved into place only when complete, so a failed copy is tried
+/// again next time. The old folders stay, so going back to the old version still works, except the
+/// sync sign-in: it's removed from the old folder, so signing out leaves no copy behind (a downgraded
+/// app asks to sign in again). Returns whether anything was copied.
+fn copy_old_folders(app: &AppHandle) -> bool {
+    let p = app.path();
+    let mut copied = false;
+    for dir in [p.app_config_dir(), p.app_data_dir(), p.app_cache_dir()]
+        .into_iter()
+        .flatten()
+    {
+        let Some(old) = dir.parent().map(|d| d.join(OLD_IDENTIFIER)) else {
+            continue;
+        };
+        let has_own_files = std::fs::read_dir(&dir).is_ok_and(|r| {
+            r.flatten()
+                .any(|e| !WEBVIEW_DIRS.contains(&e.file_name().to_string_lossy().as_ref()))
+        });
+        if !old.is_dir() || has_own_files {
+            continue;
+        }
+        let tmp = dir.with_extension("copying");
+        let _ = std::fs::remove_dir_all(&tmp);
+        let moved = copy_dir(&old, &tmp).and_then(|()| {
+            std::fs::create_dir_all(&dir)?;
+            for e in std::fs::read_dir(&tmp)? {
+                let e = e?;
+                std::fs::rename(e.path(), dir.join(e.file_name()))?;
+            }
+            Ok(())
+        });
+        let _ = std::fs::remove_dir_all(&tmp);
+        if moved.is_ok() {
+            copied = true;
+            let _ = std::fs::remove_file(old.join("session.json"));
+        }
+    }
+    copied
+}
+
+/// The webview's own storage: not copied, and not counted as the app's files.
+const WEBVIEW_DIRS: [&str; 2] = ["EBWebView", "WebKit"];
+
+/// Copies a folder's files and subfolders. Skips the webview's own storage, which the new
+/// webview may already have open. `std::fs::copy` keeps permissions, so private files stay private.
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if WEBVIEW_DIRS.contains(&name.to_string_lossy().as_ref()) {
+            continue;
+        }
+        let target = to.join(&name);
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
+}
+
+/// Runs once at start: the old app's data, its Claude status line file name, and its login item.
+fn move_from_old_name(app: &AppHandle) {
+    let copied = copy_old_folders(app);
+    for (root, _) in claude_roots(app) {
+        let _ = limits::migrate_hook(&root);
+    }
+    // The old version opened at login, and this is the first start of the new one: keep that.
+    if copied && started_at_login() {
+        let _ = set_autostart(app.clone(), true);
+    }
+}
+
 /// Opened by the system at login, not by the user: stay in the tray.
 fn started_at_login() -> bool {
     #[cfg(target_os = "macos")]
@@ -1286,18 +1408,32 @@ fn started_at_login() -> bool {
 }
 
 fn desktop_setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    use tauri::tray::{MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    move_from_old_name(app.handle());
     #[cfg(target_os = "macos")]
     login_item::migrate(app.handle());
 
-    let mut tray = TrayIconBuilder::with_id("main").tooltip("MyCode Stats");
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip("Token Usage")
+        .on_menu_event(|app, e| match e.id.as_ref() {
+            "quit" => {
+                QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
+                app.exit(0);
+            }
+            id if id.starts_with("open") => show_window(app),
+            _ => {}
+        });
     if TRAY_POPOVER {
         build_popover(app)?;
+        // Left click: the popover. Right click: a short menu (Open, Quit), as Windows users expect
+        // from a tray icon; without it there is no way to quit on Windows.
         tray = tray
+            .menu(&popover_context_menu(app)?)
             .show_menu_on_left_click(false)
             .on_tray_icon_event(|icon, e| {
                 if let TrayIconEvent::Click {
                     rect,
+                    button: MouseButton::Left,
                     button_state: MouseButtonState::Up,
                     ..
                 } = e
@@ -1308,15 +1444,7 @@ fn desktop_setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>>
     } else {
         tray = tray
             .menu(&tray_menu(app, None)?)
-            .show_menu_on_left_click(true)
-            .on_menu_event(|app, e| match e.id.as_ref() {
-                "quit" => {
-                    QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
-                    app.exit(0);
-                }
-                id if id.starts_with("open") => show_window(app),
-                _ => {}
-            });
+            .show_menu_on_left_click(true);
     }
     if cfg!(target_os = "macos") {
         tray = tray.icon_templated(tray_glyph([0, 0, 0]));
@@ -1396,7 +1524,7 @@ pub fn run() {
 
     builder
         .build(tauri::generate_context!())
-        .expect("error while building mycode-stats")
+        .expect("error while building tokenusage")
         .run(|_app, _event| {
             // Quitting any other way than from the menu bar menu keeps the app running there.
             if let tauri::RunEvent::ExitRequested { api, .. } = &_event {

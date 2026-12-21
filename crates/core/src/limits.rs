@@ -14,7 +14,10 @@ use serde_json::{Map, Value};
 use std::path::Path;
 
 /// Written by the Claude Code status line, inside the Claude config folder.
-pub const SNAPSHOT_FILE: &str = "mycode-stats-limits.json";
+pub const SNAPSHOT_FILE: &str = "tokenusage-limits.json";
+/// The same file before the app was renamed to Token Usage (ADR 0025). Status lines set up by an
+/// older version still write it until [`migrate_hook`] moves them to [`SNAPSHOT_FILE`].
+pub const OLD_SNAPSHOT_FILE: &str = "mycode-stats-limits.json";
 
 /// Readings of one window can differ by a few seconds in their reset time.
 fn same_window(a: i64, b: i64) -> bool {
@@ -76,7 +79,9 @@ pub fn merge(windows: &mut Vec<LimitWindow>, new: impl IntoIterator<Item = Limit
     let mut out: Vec<LimitWindow> = Vec::with_capacity(windows.len());
     for w in windows.drain(..) {
         match out.iter_mut().find(|o| {
-            same_key(o, &w) && same_window(o.resets_at, w.resets_at) && same_window(start_of(o), start_of(&w))
+            same_key(o, &w)
+                && same_window(o.resets_at, w.resets_at)
+                && same_window(start_of(o), start_of(&w))
         }) {
             Some(o) => {
                 o.used_percent = o.used_percent.max(w.used_percent);
@@ -117,7 +122,11 @@ fn merge_one(windows: &mut Vec<LimitWindow>, mut n: LimitWindow, depth: u8) {
     let w_start = start_of(&windows[i]);
     // A plain reading (no start of its own) belongs to the part running when it was taken.
     let later = n.started_at > 0 && n_start > w_start + SLACK;
-    let earlier = if n.started_at > 0 { n_start + SLACK < w_start } else { n.seen_at + SLACK < w_start };
+    let earlier = if n.started_at > 0 {
+        n_start + SLACK < w_start
+    } else {
+        n.seen_at + SLACK < w_start
+    };
 
     if later {
         // `n` is the part after a reset we hadn't seen yet: end the earlier part there.
@@ -155,7 +164,12 @@ const SLACK: i64 = 15 * 60;
 /// Reads the latest Claude Code status line input saved in `root`. The reading time is the
 /// file's modification time. Returns nothing if the file is missing or half-written.
 pub fn read_claude_snapshot(root: &Path) -> Vec<LimitSample> {
-    let path = root.join(SNAPSHOT_FILE);
+    // Until the status line is moved to the new name, only the old file is written.
+    let path = [SNAPSHOT_FILE, OLD_SNAPSHOT_FILE]
+        .iter()
+        .map(|f| root.join(f))
+        .find(|p| p.exists())
+        .unwrap_or_else(|| root.join(SNAPSHOT_FILE));
     let Some(ts) = std::fs::metadata(&path)
         .and_then(|m| m.modified())
         .ok()
@@ -238,6 +252,29 @@ pub fn hook_state(root: &Path) -> HookState {
     }
 }
 
+/// Moves a status line set up before the rename (ADR 0025) to the new snapshot file name:
+/// the old file name in the command becomes the new one, and the old file is removed.
+/// Returns whether the settings were changed. Leaves an unreadable settings file alone.
+pub fn migrate_hook(root: &Path) -> Result<bool, String> {
+    let Ok(mut m) = read_settings(root) else {
+        return Ok(false);
+    };
+    let Some(c) = status_command(&m).map(String::from) else {
+        return Ok(false);
+    };
+    if !c.contains(OLD_SNAPSHOT_FILE) || c.contains(SNAPSHOT_FILE) {
+        return Ok(false);
+    }
+    let new = c.replace(OLD_SNAPSHOT_FILE, SNAPSHOT_FILE);
+    m["statusLine"]
+        .as_object_mut()
+        .ok_or("statusLine is not an object")?
+        .insert("command".into(), Value::String(new));
+    write_settings(root, m)?;
+    let _ = std::fs::remove_file(root.join(OLD_SNAPSHOT_FILE));
+    Ok(true)
+}
+
 /// Turns the hook on or off in `<root>/settings.json`. An existing status line keeps working:
 /// its command is wrapped as `tee <snapshot> | (<command>)` and unwrapped again when turned off.
 pub fn set_hook(root: &Path, on: bool) -> Result<(), String> {
@@ -284,13 +321,19 @@ pub fn set_hook(root: &Path, on: bool) -> Result<(), String> {
         }
         let _ = std::fs::remove_file(root.join(SNAPSHOT_FILE));
     }
+    write_settings(root, m)
+}
+
+/// Writes `<root>/settings.json` safely: through a symlink, via a temp file and a rename.
+fn write_settings(root: &Path, m: Map<String, Value>) -> Result<(), String> {
+    let path = root.join("settings.json");
     let mut text = serde_json::to_string_pretty(&Value::Object(m)).map_err(|e| e.to_string())?;
     text.push('\n');
     std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
     // Follow a symlinked settings.json (dotfile managers) instead of replacing the link.
     let path = std::fs::canonicalize(&path).unwrap_or(path);
     // Write a temp file and rename it, so Claude Code never reads a half-written file.
-    let tmp = path.with_extension("json.mycode-stats.tmp");
+    let tmp = path.with_extension("json.tokenusage.tmp");
     std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
 }
@@ -321,7 +364,10 @@ mod tests {
     }
     /// (start, end, peak) of each window, oldest first.
     fn parts(ws: &[LimitWindow]) -> Vec<(i64, i64, f64)> {
-        let mut v: Vec<_> = ws.iter().map(|w| (start_of(w), w.resets_at, w.used_percent)).collect();
+        let mut v: Vec<_> = ws
+            .iter()
+            .map(|w| (start_of(w), w.resets_at, w.used_percent))
+            .collect();
         v.sort_by_key(|p| p.0);
         v
     }
@@ -329,7 +375,14 @@ mod tests {
     #[test]
     fn an_ordinary_week_keeps_its_peak() {
         let mut ws = vec![];
-        merge(&mut ws, [read(END, 10.0, day(1)), read(END, 40.0, day(3)), read(END + 30, 38.0, day(4))]);
+        merge(
+            &mut ws,
+            [
+                read(END, 10.0, day(1)),
+                read(END, 40.0, day(3)),
+                read(END + 30, 38.0, day(4)),
+            ],
+        );
         assert_eq!(parts(&ws), vec![(END + 30 - 7 * D, END + 30, 40.0)]);
     }
 
@@ -337,21 +390,42 @@ mod tests {
     fn a_reset_with_the_same_reset_time_splits_the_week() {
         let mut ws = vec![];
         // 85% by day 3, then the provider resets use; it climbs again to 30%.
-        merge(&mut ws, [read(END, 85.0, day(3)), read(END, 2.0, day(4)), read(END, 30.0, day(6))]);
-        assert_eq!(parts(&ws), vec![(END - 7 * D, day(4), 85.0), (day(4), END, 30.0)]);
+        merge(
+            &mut ws,
+            [
+                read(END, 85.0, day(3)),
+                read(END, 2.0, day(4)),
+                read(END, 30.0, day(6)),
+            ],
+        );
+        assert_eq!(
+            parts(&ws),
+            vec![(END - 7 * D, day(4), 85.0), (day(4), END, 30.0)]
+        );
     }
 
     #[test]
     fn a_reset_that_starts_a_new_week_ends_the_old_one() {
         let mut ws = vec![];
         let new_end = day(4) + 7 * D;
-        merge(&mut ws, [read(END, 85.0, day(3)), read(new_end, 5.0, day(4) + H)]);
-        assert_eq!(parts(&ws), vec![(END - 7 * D, day(4), 85.0), (day(4), new_end, 5.0)]);
+        merge(
+            &mut ws,
+            [read(END, 85.0, day(3)), read(new_end, 5.0, day(4) + H)],
+        );
+        assert_eq!(
+            parts(&ws),
+            vec![(END - 7 * D, day(4), 85.0), (day(4), new_end, 5.0)]
+        );
     }
 
     #[test]
     fn readings_in_any_order_and_merged_again_give_the_same_parts() {
-        let all = [read(END, 85.0, day(3)), read(END, 2.0, day(4)), read(END, 30.0, day(6)), read(END, 60.0, day(2))];
+        let all = [
+            read(END, 85.0, day(3)),
+            read(END, 2.0, day(4)),
+            read(END, 30.0, day(6)),
+            read(END, 60.0, day(2)),
+        ];
         let mut a = vec![];
         merge(&mut a, all.clone());
         // A batch is sorted by reading time first, so its order doesn't matter.
@@ -373,7 +447,10 @@ mod tests {
         merge(&mut ws, [read(END, 85.0, day(3)), read(END, 2.0, day(4))]);
         // The other device only saw the week before the reset.
         merge(&mut ws, [read(END, 90.0, day(3) + H)]);
-        assert_eq!(parts(&ws), vec![(END - 7 * D, day(4), 90.0), (day(4), END, 2.0)]);
+        assert_eq!(
+            parts(&ws),
+            vec![(END - 7 * D, day(4), 90.0), (day(4), END, 2.0)]
+        );
     }
 
     #[test]
@@ -383,7 +460,14 @@ mod tests {
         // until the stack overflowed.
         let mut ws = vec![];
         let t = day(3);
-        merge(&mut ws, [read(END, 85.0, day(2)), read(END, 40.0, t), read(END, 10.0, t + 1)]);
+        merge(
+            &mut ws,
+            [
+                read(END, 85.0, day(2)),
+                read(END, 40.0, t),
+                read(END, 10.0, t + 1),
+            ],
+        );
         let mut old = read(END, 90.0, day(3));
         old.started_at = day(1);
         merge(&mut ws, [old]);
@@ -402,7 +486,17 @@ mod tests {
     #[test]
     fn small_dips_and_the_next_week_are_not_resets() {
         let mut ws = vec![];
-        merge(&mut ws, [read(END, 40.0, day(3)), read(END, 33.0, day(4)), read(END + 7 * D, 3.0, END + H)]);
-        assert_eq!(parts(&ws), vec![(END - 7 * D, END, 40.0), (END, END + 7 * D, 3.0)]);
+        merge(
+            &mut ws,
+            [
+                read(END, 40.0, day(3)),
+                read(END, 33.0, day(4)),
+                read(END + 7 * D, 3.0, END + H),
+            ],
+        );
+        assert_eq!(
+            parts(&ws),
+            vec![(END - 7 * D, END, 40.0), (END, END + 7 * D, 3.0)]
+        );
     }
 }

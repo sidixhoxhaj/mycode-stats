@@ -82,16 +82,16 @@ jobs:
             mac-arm|mac-intel)
               b="target/${{ matrix.target }}/release/bundle"
               if [ "${{ matrix.id }}" = mac-arm ]; then chip=Mac-Apple-Silicon; arch=aarch64; else chip=Mac-Intel; arch=x64; fi
-              cp "$b"/dmg/*.dmg "out/MyCode.Stats_${v}_${chip}.dmg"
+              cp "$b"/dmg/*.dmg "out/Token.Usage_${v}_${chip}.dmg"
               # No ._ files or extended attributes: they would break the app's signature seal.
-              COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs -czf "out/MyCode.Stats_${v}_${arch}.app.tar.gz" -C "$b/macos" "MyCode Stats.app"
+              COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs -czf "out/Token.Usage_${v}_${arch}.app.tar.gz" -C "$b/macos" "Token Usage.app"
               ;;
             windows)
-              cp target/release/bundle/nsis/*-setup.exe "out/MyCode.Stats_${v}_x64-setup.exe"
+              cp target/release/bundle/nsis/*-setup.exe "out/Token.Usage_${v}_x64-setup.exe"
               ;;
             linux)
-              cp target/release/bundle/deb/*.deb "out/MyCode.Stats_${v}_amd64.deb"
-              cp target/release/bundle/rpm/*.rpm "out/MyCode.Stats-${v}-1.x86_64.rpm"
+              cp target/release/bundle/deb/*.deb "out/Token.Usage_${v}_amd64.deb"
+              cp target/release/bundle/rpm/*.rpm "out/Token.Usage-${v}-1.x86_64.rpm"
               ;;
           esac
           ls -l out
@@ -159,6 +159,6 @@ jobs:
           if [ "$REF_TYPE" = tag ] && [ "$REF_NAME" != "$TAG" ]; then
             echo "Tag $REF_NAME doesn't match the app version ($TAG)."; exit 1
           fi
-          gh release create "$TAG" --target "$GITHUB_SHA" --title "MyCode Stats $TAG" \
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "Token Usage $TAG" \
             --notes "Download the file for your system: Mac-Apple-Silicon.dmg (M1 and newer) or Mac-Intel.dmg for macOS, -setup.exe for Windows, .deb for Ubuntu and Debian, .rpm for Fedora. Installed versions update themselves on Mac and Windows." \
             release/*.dmg release/*-setup.exe release/*.app.tar.gz release/*.deb release/*.rpm release/latest.json

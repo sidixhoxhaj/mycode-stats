@@ -1,19 +1,19 @@
 [package]
-name = "mycode-stats"
-version = "1.0.3"
+name = "tokenusage"
+version = "1.0.0"
 description = "Usage and token cost dashboard for Claude Code and Codex"
 edition = "2021"
 license = "MIT"
 
 [lib]
-name = "mycode_stats_lib"
+name = "tokenusage_lib"
 crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-mycode-core = { path = "../crates/core" }
+tokenusage-core = { path = "../crates/core" }
 tauri = { version = "2", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }

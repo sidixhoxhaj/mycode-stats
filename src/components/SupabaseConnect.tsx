@@ -34,7 +34,7 @@ export function SupabaseConnect({ saved, onConnected, onClose }: {
   const [picked, setPicked] = useState(NEW);
   /** A project this flow created, so a retry still treats it as new. */
   const [created, setCreated] = useState<string | null>(null);
-  const [name, setName] = useState("mycode-stats");
+  const [name, setName] = useState("tokenusage");
   const [region, setRegion] = useState("eu-central-1");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -162,7 +162,7 @@ export function SupabaseConnect({ saved, onConnected, onClose }: {
         </Card>
         {err}
         <p className="ui-hint">For a token limited to one project, give it Database (read and write), API key secrets (read) and Project settings (read).</p>
-        <h2>With the token, MyCode Stats will</h2>
+        <h2>With the token, Token Usage will</h2>
         <Card as="ul" className="sb-grants">
           {["Create a project, or use one you pick", "Add the tables and security rules", "Turn off public sign-ups on a project it creates", "Create your sync account"].map((g) => (
             <li key={g}><CheckIcon />{g}</li>
@@ -195,13 +195,13 @@ export function SupabaseConnect({ saved, onConnected, onClose }: {
             <label key={p.ref} className={`sb-project${p.active ? "" : " off"}`}>
               <input type="radio" name="sb-project" checked={picked === p.ref} disabled={!p.active} onChange={() => setPicked(p.ref)} />
               <span className="ui-row-text"><span>{p.name}</span><span>{p.active ? p.region : "Paused. Restore it in Supabase to use it."}</span></span>
-              {p.has_tables && <span className="badge ok">MyCode Stats tables found</span>}
+              {p.has_tables && <span className="badge ok">Token Usage tables found</span>}
             </label>
           ))}
           {info.can_create && (
             <label className="sb-project">
               <input type="radio" name="sb-project" checked={picked === NEW} onChange={() => setPicked(NEW)} />
-              <span className="ui-row-text"><span>New project</span><span>A free project, set up for MyCode Stats</span></span>
+              <span className="ui-row-text"><span>New project</span><span>A free project, set up for Token Usage</span></span>
             </label>
           )}
         </Card>
@@ -232,7 +232,7 @@ export function SupabaseConnect({ saved, onConnected, onClose }: {
         )}
         {picked && picked !== NEW && (
           <p className="ui-hint">
-            {existing ? "" : "The app adds its own tables, starting with mycode_. "}
+            {existing ? "" : "The app adds its own tables, starting with tokenusage_. "}
             Public sign-ups stay as they are in this project. Turn them off in Supabase if nothing else needs them.
           </p>
         )}
@@ -286,7 +286,7 @@ export function SupabaseConnect({ saved, onConnected, onClose }: {
   if (stage === "manual")
     return (
       <form className="sb-connect" onSubmit={(e) => { e.preventDefault(); signInManually(); }}>
-        <p className="onb-lead">{known ? `Sign in to ${projectHost(known.url)} with the email you used before.` : "For a project that already has the MyCode Stats tables."}</p>
+        <p className="onb-lead">{known ? `Sign in to ${projectHost(known.url)} with the email you used before.` : "For a project that already has the Token Usage tables."}</p>
         <Card as="div" className="onb-card onb-form">
           {!known && <label>Project URL<input className="ui-field" type="url" placeholder="https://your-project.supabase.co" value={manual.url} onChange={(e) => setManual({ ...manual, url: e.target.value })} required /></label>}
           {!known && <label>Publishable key<input className="ui-field" placeholder="sb_publishable_…" value={manual.key} onChange={(e) => setManual({ ...manual, key: e.target.value })} required /></label>}

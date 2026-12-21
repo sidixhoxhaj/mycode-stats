@@ -51,7 +51,7 @@ pub struct SyncCache {
     /// Like `last_updated`, for the limits table.
     #[serde(default)]
     pub limits_updated: String,
-    /// The project's `mycode_sessions` lacks the ADR 0023 columns: sessions are pushed without
+    /// The project's sessions table lacks the ADR 0023 columns: sessions are pushed without
     /// them until its schema is updated.
     #[serde(default)]
     pub schema_outdated: bool,
@@ -217,7 +217,7 @@ fn is_missing_column(e: &str) -> bool {
         && NEW_SESSION_COLUMNS.iter().any(|c| e.contains(c))
 }
 
-/// Column added to `mycode_limits` by migration 0004 (usage resets).
+/// Column added to the limits table by migration 0004 (usage resets).
 const NEW_LIMIT_COLUMN: &str = "started_at";
 
 /// A limit row for a project whose schema predates migration 0004.
@@ -272,12 +272,60 @@ fn hash_of(v: &Value) -> u64 {
     h.finish()
 }
 
+/// Table name prefix. Projects set up before the rename to Token Usage (ADR 0025) have
+/// [`OLD_PREFIX`] tables until their schema is updated; after that the old names stay as views,
+/// so older versions of the app on other machines keep syncing.
+pub const PREFIX: &str = "tokenusage_";
+pub const OLD_PREFIX: &str = "mycode_";
+
+fn is_missing_table(e: &str) -> bool {
+    e.contains("PGRST205") || e.contains("42P01") || e.contains("Could not find the table")
+}
+
 struct Api<'a> {
     cfg: &'a SupabaseConfig,
     token: &'a str,
+    prefix: &'static str,
 }
 
-impl Api<'_> {
+impl<'a> Api<'a> {
+    /// Connects and finds which table names the project has (one request that asks for no rows).
+    fn connect(cfg: &'a SupabaseConfig, token: &'a str) -> Result<Self, String> {
+        let api = Api {
+            cfg,
+            token,
+            prefix: PREFIX,
+        };
+        let url = format!(
+            "{}/rest/v1/{PREFIX}machines?select=machine&limit=0",
+            cfg.base()
+        );
+        match agent()
+            .get(&url)
+            .set("apikey", cfg.key.trim())
+            .set("Authorization", &format!("Bearer {token}"))
+            .call()
+        {
+            Ok(_) => Ok(api),
+            Err(e) => {
+                let e = err(e);
+                if is_missing_table(&e) {
+                    Ok(Api {
+                        prefix: OLD_PREFIX,
+                        ..api
+                    })
+                } else {
+                    Err(e)
+                }
+            }
+        }
+    }
+
+    /// The full name of one of the app's tables, e.g. `t("sessions")`.
+    fn t(&self, name: &str) -> String {
+        format!("{}{name}", self.prefix)
+    }
+
     fn upsert(&self, table: &str, conflict: &str, rows: &[Value]) -> Result<(), String> {
         for chunk in rows.chunks(500) {
             agent()
@@ -294,15 +342,20 @@ impl Api<'_> {
         Ok(())
     }
 
-    /// Whether `mycode_sessions` has the ADR 0023 columns. Asks for no rows.
+    /// Whether the sessions table has the ADR 0023 columns. Asks for no rows.
     fn has_new_session_columns(&self) -> Result<bool, String> {
-        Ok(self.has_columns("mycode_sessions", &NEW_SESSION_COLUMNS.join(","))?
-            && self.has_columns("mycode_limits", NEW_LIMIT_COLUMN)?)
+        Ok(
+            self.has_columns(&self.t("sessions"), &NEW_SESSION_COLUMNS.join(","))?
+                && self.has_columns(&self.t("limits"), NEW_LIMIT_COLUMN)?,
+        )
     }
 
     /// Whether `table` has these columns (comma-separated). Asks for no rows.
     fn has_columns(&self, table: &str, columns: &str) -> Result<bool, String> {
-        let url = format!("{}/rest/v1/{table}?select={columns}&limit=0", self.cfg.base());
+        let url = format!(
+            "{}/rest/v1/{table}?select={columns}&limit=0",
+            self.cfg.base()
+        );
         match agent()
             .get(&url)
             .set("apikey", self.cfg.key.trim())
@@ -393,10 +446,7 @@ pub fn sync(
             ..Default::default()
         };
     }
-    let api = Api {
-        cfg,
-        token: &auth.access_token,
-    };
+    let api = Api::connect(cfg, &auth.access_token)?;
 
     let mut pushed = 0;
     let machine = upload.as_ref().map(|u| u.machine.to_string());
@@ -404,7 +454,9 @@ pub fn sync(
         // After the project's schema is updated, push every session again with the new columns.
         if cache.schema_outdated && api.has_new_session_columns()? {
             cache.schema_outdated = false;
-            cache.pushed.retain(|k, _| !k.starts_with("s:") && !k.starts_with("l:"));
+            cache
+                .pushed
+                .retain(|k, _| !k.starts_with("s:") && !k.starts_with("l:"));
         }
         // Push only rows that changed since the last push.
         let mut changed_records = Vec::new();
@@ -427,7 +479,7 @@ pub fn sync(
             }
         }
         api.upsert(
-            "mycode_usage_hourly",
+            &api.t("usage_hourly"),
             "user_id,machine,tool,account,profile,session_id,project,model,subagent,hour",
             &changed_records,
         )?;
@@ -436,13 +488,13 @@ pub fn sync(
             rows.iter().cloned().map(without_new_columns).collect()
         };
         if cache.schema_outdated {
-            api.upsert("mycode_sessions", conflict, &legacy(&changed_sessions))?;
-        } else if let Err(e) = api.upsert("mycode_sessions", conflict, &changed_sessions) {
+            api.upsert(&api.t("sessions"), conflict, &legacy(&changed_sessions))?;
+        } else if let Err(e) = api.upsert(&api.t("sessions"), conflict, &changed_sessions) {
             if !is_missing_column(&e) {
                 return Err(e);
             }
             cache.schema_outdated = true;
-            api.upsert("mycode_sessions", conflict, &legacy(&changed_sessions))?;
+            api.upsert(&api.t("sessions"), conflict, &legacy(&changed_sessions))?;
         }
         let mut changed_limits = Vec::new();
         for w in up.limits {
@@ -458,16 +510,16 @@ pub fn sync(
             rows.iter().cloned().map(limit_without_start).collect()
         };
         if cache.schema_outdated {
-            api.upsert("mycode_limits", conflict, &legacy(&changed_limits))?;
-        } else if let Err(e) = api.upsert("mycode_limits", conflict, &changed_limits) {
+            api.upsert(&api.t("limits"), conflict, &legacy(&changed_limits))?;
+        } else if let Err(e) = api.upsert(&api.t("limits"), conflict, &changed_limits) {
             if !is_missing_limit_column(&e) {
                 return Err(e);
             }
             cache.schema_outdated = true;
-            api.upsert("mycode_limits", conflict, &legacy(&changed_limits))?;
+            api.upsert(&api.t("limits"), conflict, &legacy(&changed_limits))?;
         }
         api.upsert(
-            "mycode_machines",
+            &api.t("machines"),
             "user_id,machine",
             &[json!({ "machine": up.machine, "os": up.os, "last_sync": now() })],
         )?;
@@ -488,7 +540,7 @@ pub fn sync(
     }
     let filter = parts.join("&");
     let mut latest = cache.last_updated.clone();
-    for row in api.select_all("mycode_usage_hourly", &filter)? {
+    for row in api.select_all(&api.t("usage_hourly"), &filter)? {
         let Some(tool) = tool_from(row["tool"].as_str().unwrap_or("")) else {
             continue;
         };
@@ -516,7 +568,7 @@ pub fn sync(
         latest = latest.max(st(&row["updated_at"]));
         cache.records.insert(record_key(&r), r);
     }
-    for row in api.select_all("mycode_sessions", &filter)? {
+    for row in api.select_all(&api.t("sessions"), &filter)? {
         let Some(tool) = tool_from(row["tool"].as_str().unwrap_or("")) else {
             continue;
         };
@@ -550,7 +602,7 @@ pub fn sync(
         parts.push("machine=not.is.null".to_string());
     }
     let mut latest = cache.limits_updated.clone();
-    for row in api.select_all("mycode_limits", &parts.join("&"))? {
+    for row in api.select_all(&api.t("limits"), &parts.join("&"))? {
         let (Some(tool), Some(kind)) = (tool_from(&st(&row["tool"])), kind_from(&st(&row["kind"])))
         else {
             continue;
@@ -571,7 +623,7 @@ pub fn sync(
         cache.limits.insert(limit_key(&st(&row["machine"]), &w), w);
     }
     cache.limits_updated = latest;
-    for row in api.select_all("mycode_machines", "machine=not.is.null")? {
+    for row in api.select_all(&api.t("machines"), "machine=not.is.null")? {
         let name = st(&row["machine"]);
         cache.machines.insert(
             name.clone(),
@@ -592,12 +644,9 @@ pub fn delete_machine(
     auth: &AuthSession,
     machine: &str,
 ) -> Result<(), String> {
-    for table in [
-        "mycode_usage_hourly",
-        "mycode_sessions",
-        "mycode_limits",
-        "mycode_machines",
-    ] {
+    let api = Api::connect(cfg, &auth.access_token)?;
+    for table in ["usage_hourly", "sessions", "limits", "machines"] {
+        let table = api.t(table);
         agent()
             .delete(&format!(
                 "{}/rest/v1/{table}?machine=eq.{}",
@@ -612,7 +661,7 @@ pub fn delete_machine(
     Ok(())
 }
 
-/// One shared setting as stored in `mycode_settings`.
+/// One shared setting as stored in the settings table.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SharedSetting {
     pub key: String,
@@ -626,12 +675,9 @@ pub fn pull_settings(
     cfg: &SupabaseConfig,
     auth: &AuthSession,
 ) -> Result<Vec<SharedSetting>, String> {
-    let api = Api {
-        cfg,
-        token: &auth.access_token,
-    };
+    let api = Api::connect(cfg, &auth.access_token)?;
     Ok(api
-        .select_all("mycode_settings", "key=not.is.null")?
+        .select_all(&api.t("settings"), "key=not.is.null")?
         .into_iter()
         .map(|row| SharedSetting {
             key: st(&row["key"]),
@@ -647,20 +693,26 @@ pub fn push_settings(
     auth: &AuthSession,
     settings: &[SharedSetting],
 ) -> Result<(), String> {
-    let api = Api {
-        cfg,
-        token: &auth.access_token,
-    };
+    let api = Api::connect(cfg, &auth.access_token)?;
     let rows: Vec<Value> = settings
         .iter()
         .map(|s| json!({ "key": s.key, "value": s.value, "changed_at": s.changed_at }))
         .collect();
-    api.upsert("mycode_settings", "user_id,key", &rows)
+    api.upsert(&api.t("settings"), "user_id,key", &rows)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_project_from_before_the_rename_is_detected() {
+        assert!(is_missing_table(
+            "Supabase error 404: {\"code\":\"PGRST205\",\"message\":\"Could not find the table 'public.tokenusage_machines' in the schema cache\"}"
+        ));
+        assert!(!is_missing_table("Supabase error 401: JWT expired"));
+        assert!(!is_missing_table("Network error: timed out"));
+    }
 
     #[test]
     fn old_schema_is_detected_and_rows_drop_the_new_columns() {

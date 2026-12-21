@@ -164,12 +164,12 @@ function UpdatesCard({ updates, version, s, update }: { updates: Updates; versio
     : state.kind === "available" ? `Version ${state.info.version} is available`
     : state.kind === "installing" ? (state.step === "download" ? `Downloading ${state.info.version}…` : `Installing ${state.info.version}…`)
     : state.kind === "error" ? state.message
-    : "Updates are signed; the app only installs ones signed by MyCode Stats.";
+    : "Updates are signed; the app only installs ones signed by Token Usage.";
   const canInstall = state.kind === "available" && !state.info.manual;
   return (
     <Group title="Updates">
       <div className="ui-rows">
-        <Row label={version ? `MyCode Stats ${version}` : "MyCode Stats"} sub={sub}>
+        <Row label={version ? `Token Usage ${version}` : "Token Usage"} sub={sub}>
           {canInstall ? (
             <Button variant="primary" onClick={install}>Update &amp; Restart</Button>
           ) : (

@@ -1,6 +1,6 @@
 # Security and privacy
 
-mycode-stats reads logs that contain your prompts, code and file paths. The design rule is simple:
+tokenusage reads logs that contain your prompts, code and file paths. The design rule is simple:
 **content stays on the machine; only counts can leave it, and only to your own Supabase project.**
 
 ## What leaves the machine
@@ -22,18 +22,18 @@ Only when sync is turned on, and only to the Supabase project set in Settings:
 
 Plan limits sync so every device shows them (ADR 0014). If you turn on Claude plan-limit tracking, the
 app edits the status line in the Claude folder's `settings.json` (with your permission, undone when you turn
-it off) so Claude Code saves its status line input to `mycode-stats-limits.json` in that folder. That file
+it off) so Claude Code saves its status line input to `tokenusage-limits.json` in that folder. That file
 stays on the machine, and the app reads only `rate_limits` from it (ADR 0012).
 
 If you set up sync with a Supabase access token (ADR 0016), the app also calls the Supabase
 Management API (`api.supabase.com`) during that setup: it lists your organizations and projects,
-checks each running project for the `mycode_` tables with a read-only query, may create a project, runs the schema SQL, reads the project's keys, turns off sign-ups on a
+checks each running project for the `tokenusage_` tables with a read-only query, may create a project, runs the schema SQL, reads the project's keys, turns off sign-ups on a
 project it created, and creates your sync account. Nothing about your usage is sent in those calls.
 
 Update checks (ADR 0017), when "Check automatically" is on or you click Check for Updates, download
 `latest.json` from this repo's GitHub releases; clicking Update & Restart also downloads the update
 file from there. GitHub sees your IP address, as with any download; nothing else about you or your
-usage is sent. An update is installed only if it's signed with the MyCode Stats key built into the
+usage is sent. An update is installed only if it's signed with the Token Usage key built into the
 app, for the version it claims to be.
 
 The only other network request is a download of the public LiteLLM price list
@@ -41,8 +41,10 @@ The only other network request is a download of the public LiteLLM price list
 
 ## Protection
 
-- **Row-level security** on every `mycode_*` table: a signed-in user can only read and write rows where
+- **Row-level security** on every `tokenusage_*` table: a signed-in user can only read and write rows where
   `user_id = auth.uid()`. `anon` has no access. The publishable key in the app grants nothing by itself.
+  Projects set up before the rename keep `mycode_*` views for older versions of the app; they run with the
+  caller's rights (`security_invoker`), so the same row-level security applies (ADR 0025).
 - **Accounts:** the access-token setup creates your sync account and turns off public sign-ups on a
   project it created. With manual setup, create the user yourself and turn off sign-ups.
 - **Access token (setup only):** the personal access token can do anything in your Supabase account.
@@ -77,12 +79,12 @@ The only other network request is a download of the public LiteLLM price list
 | Someone gets the publishable key | RLS: no rows without a valid user session. |
 | Someone signs up to your project | Turn off sign-ups (done for projects the app creates); rows are per user anyway. |
 | The access token leaks during setup | Held in memory for the length of setup only, never stored; delete it in Supabase afterwards. |
-| Shared Supabase project (e.g. your site's) | Tables prefixed `mycode_`; the site's policies are separate. Use a separate user if the site gives "authenticated" users rights. |
+| Shared Supabase project (e.g. your site's) | Tables prefixed `tokenusage_`; the site's policies are separate. Use a separate user if the site gives "authenticated" users rights. |
 | Another local user reads your data | Owner-only file permissions, the session included. |
 | A program running as you, or a backup, exposes the session | Possible: it's a file, not the keychain (ADR 0019). It gives read and write access to your synced data and your sync account (never prompts or code); in a shared project, also whatever "authenticated" users may do. Sign out on any machine to revoke it everywhere; a copied access token still works for up to an hour. |
 | Malicious or corrupt log lines | Parser skips bad lines; no code paths run log content. |
 | Stolen laptop | Same as any app: rely on disk encryption and OS login. Sign out on another machine to revoke the session. |
-| A fake or old update | Updates must be signed with the MyCode Stats key, and the signature names the version, so an old signed file can't pose as a new one. The key is a secret of a protected GitHub environment, used only in the publish job, which runs no build code. Signing proves a file came from our release workflow, not that the build was clean; locked dependencies and audits cover that. |
+| A fake or old update | Updates must be signed with the Token Usage key, and the signature names the version, so an old signed file can't pose as a new one. The key is a secret of a protected GitHub environment, used only in the publish job, which runs no build code. Signing proves a file came from our release workflow, not that the build was clean; locked dependencies and audits cover that. |
 
 ## Reporting a problem
 

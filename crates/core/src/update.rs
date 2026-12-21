@@ -6,7 +6,7 @@ use std::time::Duration;
 
 /// Written by the release workflow next to the installers of the newest release.
 pub const LATEST_JSON: &str =
-    "https://github.com/sidixhoxhaj/mycode-stats/releases/latest/download/latest.json";
+    "https://github.com/sidixhoxhaj/tokenusage/releases/latest/download/latest.json";
 
 /// The newest released version, e.g. "1.2.0". Sends nothing but the request itself.
 pub fn latest_version() -> Result<String, String> {
