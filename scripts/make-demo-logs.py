@@ -4,9 +4,12 @@
     python3 scripts/make-demo-logs.py /tmp/demo-home
     HOME=/tmp/demo-home cargo run -p tokenusage-core --bin tokenusage-cli -- --json --offline > public/demo.json
     python3 scripts/make-demo-logs.py --add-history public/demo.json
+    python3 scripts/make-demo-logs.py --add-sync public/demo.json
 
-The last step adds past Claude Code weeks. The app keeps those itself while it runs (Claude Code only
-shows the current window), so the CLI can't produce them from logs.
+--add-history adds past Claude Code weeks. The app keeps those itself while it runs (Claude Code only
+shows the current window), so the CLI can't produce them from logs. --add-sync makes the preview look
+signed in to sync: usage spread over four devices (one of them an old, renamed copy), a work and a
+personal Claude Code account and a Codex account, each with a running week.
 """
 import json, os, random, sys, uuid
 from datetime import datetime, timedelta, timezone
@@ -40,9 +43,63 @@ def add_history(path, weeks=20):
                            "resets_at": resets, "used_percent": used,
                            "seen_at": resets - random.randint(1, 30) * 3600})
     data["limits"] = limits
+    # The app's saved history starts with the oldest usage it has seen; the CLI keeps none.
+    data["history_since"] = min((r["hour"] for r in data["records"]), default=0)
     with open(path, "w") as f:
         json.dump(data, f)
     print(f"Added {weeks} past weeks for {len(current)} Claude Code account(s) to {path}")
+
+def add_sync(path):
+    """Spreads a demo dataset over synced devices and accounts, as a signed-in preview."""
+    import hashlib, time
+    with open(path) as f:
+        data = json.load(f)
+    now = int(time.time())
+    here, pro, pc, old_pc = "MacBook Air", "MacBook Pro", "Win Gaming PC", "Gaming Win PC"
+    def device(session_id):
+        h = int(hashlib.sha1(session_id.encode()).hexdigest(), 16) % 100
+        return here if h < 50 else pro if h < 94 else pc
+    def fix(row):
+        row["machine"] = device(row["session_id"])
+        if row["tool"] == "codex":
+            row["account"] = "me@personal.dev"
+        if row["account"] == "me@company.com":
+            row["profile"] = "Work"
+        return row
+    records = [fix(r) for r in data["records"]]
+    sessions = [fix(s) for s in data["sessions"]]
+    # The gaming PC was renamed: the old name still holds a copy of its usage.
+    records += [dict(r, machine=old_pc) for r in records if r["machine"] == pc]
+    sessions += [dict(s, machine=old_pc) for s in sessions if s["machine"] == pc]
+    data["records"], data["sessions"] = records, sessions
+    data["machine"] = here
+    data["machines"] = [
+        {"name": here, "os": "macOS", "last_sync": now, "local": True},
+        {"name": pro, "os": "macOS", "last_sync": now - 16 * 60, "local": False},
+        {"name": pc, "os": "Windows", "last_sync": now - 42 * 60, "local": False},
+        {"name": old_pc, "os": "Windows", "last_sync": now - 3 * 86400, "local": False},
+    ]
+    data["sync"] = {"enabled": True, "signed_in_as": "me@personal.dev", "last_push": now,
+                    "pushed_rows": 0, "error": None, "schema_outdated": False}
+    # A running week per account: personal on pace to run out, work close, Codex well under.
+    limits = [w for w in data.get("limits", []) if w["resets_at"] <= now]
+    for w in data.get("limits", []):
+        if w["resets_at"] > now and w["kind"] == "session":
+            limits.append(dict(w, account="me@personal.dev"))
+    week_end = max([w["resets_at"] for w in data.get("limits", []) if w["kind"] == "week"] or [now + 3 * 86400])
+    for tool, account, used, ends in [("claude-code", "me@personal.dev", 61.0, week_end),
+                                      ("claude-code", "me@company.com", 93.0, week_end - 86400),
+                                      ("codex", "me@personal.dev", 22.0, week_end + 86400)]:
+        limits.append({"tool": tool, "account": account, "kind": "week", "resets_at": ends,
+                       "used_percent": used, "seen_at": now - 600})
+    data["limits"] = limits
+    with open(path, "w") as f:
+        json.dump(data, f)
+    print(f"Spread {path} over {len(data['machines'])} devices, signed in to sync")
+
+if len(sys.argv) > 2 and sys.argv[1] == "--add-sync":
+    add_sync(sys.argv[2])
+    sys.exit(0)
 
 if len(sys.argv) > 2 and sys.argv[1] == "--add-history":
     add_history(sys.argv[2])
