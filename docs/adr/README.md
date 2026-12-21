@@ -30,3 +30,4 @@ Claude Code). Never edit an accepted ADR's decision; write a new one that supers
 | [0022](0022-insights-from-fixed-rules.md) | Insights from fixed rules on local logs | Accepted |
 | [0023](0023-sync-session-features.md) | Record and sync what each session used | Accepted |
 | [0024](0024-limit-usage-resets.md) | Split a plan-limit window at a usage reset | Accepted |
+| [0025](0025-rename-to-token-usage.md) | Rename the app to Token Usage | Accepted |
