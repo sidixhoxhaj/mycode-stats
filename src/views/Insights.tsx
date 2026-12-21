@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
 import type { Dataset, Insight, UsageRecord } from "../types";
-import { fmtTokens } from "../stats";
+import { type DayPoint, fmtTokens } from "../stats";
 import {
   GROUPS, type GroupId, type PaceView, type UnusualDay, caseText, fmtShare, groupOf, groupShares, textFor, unusualDay, weeklyPace,
 } from "../insights";
 import { Screen } from "../components/Screen";
-import { useTooltip } from "../components/Charts";
+import { DailySquares, useTooltip } from "../components/Charts";
 import { ChevronRightIcon } from "../components/Icons";
 import { Button, Card, Dialog, Pager, usePages } from "../ui";
 import { dateText } from "../locale";
@@ -181,9 +181,10 @@ function InsightDialog({ insight, onClose }: { insight: Insight; onClose: () => 
 
 function WeeklyCard({ pace }: { pace: PaceView | null }) {
   const tip = useTooltip();
+  const [hover, setHover] = useState<number | null>(null);
   if (!pace) {
     return (
-      <Card plain title="Weekly limit" sub="5-hour sessions and weekly limits">
+      <Card title="Weekly limit" sub="5-hour sessions and weekly limits">
         <p className="ui-empty">No limit readings yet. Turn on tracking on the Overview page.</p>
       </Card>
     );
@@ -194,29 +195,64 @@ function WeeklyCard({ pace }: { pace: PaceView | null }) {
   const y = (p: number) => H - (p / top) * H;
   const solid = pace.line.map((p, k) => `${k ? "L" : "M"}${x(p.x).toFixed(1)},${y(p.y).toFixed(1)}`).join("");
   const over = pace.pace > 100;
+  // Where the dotted line meets the limit, 0–1 along the week.
+  const hit = over && pace.hitAt !== null ? pace.now + ((100 - pace.used) / (pace.pace - pace.used)) * (1 - pace.now) : null;
+  const hitDay = pace.hitAt !== null ? dateText(new Date(pace.hitAt * 1000), { weekday: "short" }) : "";
+  // Under the chart: the start and reset dates at the ends, a weekday at each local midnight between.
+  const len = Math.max(1, pace.resetsAt - pace.start);
+  const ticks: { at: number; text: string }[] = [];
+  for (let d = new Date(pace.start * 1000); ; ) {
+    d.setHours(24, 0, 0, 0);
+    const at = (d.getTime() / 1000 - pace.start) / len;
+    if (at >= 0.9) break;
+    if (at > 0.1) ticks.push({ at, text: dateText(d, { weekday: "short" }) });
+  }
+  const dateAt = (ts: number) => dateText(new Date(ts * 1000), { month: "short", day: "numeric" });
   return (
-    <Card plain title={pace.title} sub={pace.sub}>
+    <Card title={pace.title} sub={pace.sub}>
       {pace.line.length > 0 && (
-        <div
-          className="ins-pace"
-          onMouseMove={(e) => {
-            const r = e.currentTarget.getBoundingClientRect();
-            const f = (e.clientX - r.left) / r.width;
-            tip.show(e, f <= pace.now
-              ? <><b>So far</b><div>Used <span>{Math.round(pace.used)}%</span></div></>
-              : <><b>At this pace</b><div>When it resets <span>{Math.round(pace.pace)}%</span></div></>);
-          }}
-          onMouseLeave={tip.hide}
-        >
-          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`${Math.round(pace.used)}% used, on pace for ${Math.round(pace.pace)}%`}>
-            <line x1={0} x2={W} y1={y(100)} y2={y(100)} className="ins-limit" vectorEffect="non-scaling-stroke" />
-            <path d={solid} className="ins-used" vectorEffect="non-scaling-stroke" />
-            <line x1={x(pace.now)} y1={y(pace.used)} x2={W} y2={y(pace.pace)} className={`ins-proj${over ? " ins-proj--over" : ""}`} vectorEffect="non-scaling-stroke" />
-          </svg>
-          <div className="ins-pace-legend" aria-hidden="true">
-            <span><i className="ins-key ins-key--used" />Used</span>
-            <span><i className="ins-key ins-key--proj" />At this pace</span>
-            <span><i className="ins-key ins-key--limit" />Limit</span>
+        <div className="ins-pace">
+          <div className="ins-pace-y" aria-hidden="true">
+            {[0, 50, 100].map((v) => <span key={v} style={{ top: `${(y(v) / H) * 100}%` }}>{v}%</span>)}
+          </div>
+          <div
+            className="ins-pace-plot"
+            onMouseMove={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              const f = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+              setHover(f);
+              const when = dateText(new Date((pace.start + f * len) * 1000), { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+              // The value under the pointer: the used line up to now, the pace line after.
+              const at = f <= pace.now
+                ? (pace.line.filter((p) => p.x <= f).pop()?.y ?? 0)
+                : pace.used + ((pace.pace - pace.used) * (f - pace.now)) / Math.max(1e-6, 1 - pace.now);
+              tip.show(e, f <= pace.now
+                ? <><b>{when}</b><div>Used <span>{Math.round(at)}%</span></div></>
+                : <><b>{when}</b><div>At this pace <span>{Math.round(at)}%</span></div><div>When it resets <span>{Math.round(pace.pace)}%</span></div></>);
+            }}
+            onMouseLeave={() => { setHover(null); tip.hide(); }}
+          >
+            <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`${Math.round(pace.used)}% used, on pace for ${Math.round(pace.pace)}%`}>
+              <line x1={0} x2={W} y1={y(50)} y2={y(50)} className="grid" vectorEffect="non-scaling-stroke" />
+              <line x1={0} x2={W} y1={y(0)} y2={y(0)} className="baseline" vectorEffect="non-scaling-stroke" />
+              <line x1={0} x2={W} y1={y(100)} y2={y(100)} className="ins-limit" vectorEffect="non-scaling-stroke" />
+              <path d={solid} className="ins-used" vectorEffect="non-scaling-stroke" />
+              <line x1={x(pace.now)} y1={y(pace.used)} x2={W} y2={y(pace.pace)} className={`ins-proj${over ? " ins-proj--over" : ""}`} vectorEffect="non-scaling-stroke" />
+            </svg>
+            {/* Labels sit on top in HTML: the chart stretches, text must not. */}
+            <span className="ins-limit-label" style={{ top: `${(y(100) / H) * 100}%` }}>Limit</span>
+            {hit !== null && (
+              <>
+                <i className="ins-hit" style={{ left: `${hit * 100}%`, top: `${(y(100) / H) * 100}%` }} aria-hidden="true" />
+                <span className="ins-hit-label" style={{ left: `${hit * 100}%`, top: `${(y(100) / H) * 100}%` }}>{hitDay}</span>
+              </>
+            )}
+            {hover !== null && <i className="ins-guide" style={{ left: `${hover * 100}%` }} aria-hidden="true" />}
+          </div>
+          <div className="ins-pace-x" aria-hidden="true">
+            <span style={{ left: 0, transform: "none" }}>{dateAt(pace.start)}</span>
+            {ticks.map((t) => <span key={t.at} style={{ left: `${t.at * 100}%` }}>{t.text}</span>)}
+            <span style={{ left: "100%", transform: "translateX(-100%)" }}>{dateAt(pace.resetsAt)}</span>
           </div>
         </div>
       )}
@@ -228,34 +264,27 @@ function WeeklyCard({ pace }: { pace: PaceView | null }) {
 // ---- unusual day ----
 
 function UnusualCard({ u }: { u: UnusualDay }) {
-  const [hover, setHover] = useState<number | null>(null);
-  const tip = useTooltip();
-  const max = Math.max(...u.bars.map((b) => b.tokens), 1);
   const label = (ts: number) => dateText(new Date(ts * 1000), { weekday: "short", month: "short", day: "numeric" });
-  const sub = hover !== null ? `${label(u.bars[hover].day)} · ${fmtTokens(u.bars[hover].tokens)} tokens` : u.sub;
+  // Same chart as the Overview's Daily tokens: one column of cells per day, the unusual day labelled.
+  const days: DayPoint[] = u.bars.map((b) => ({ day: b.day, label: String(b.day), claude: b.tokens, codex: 0 }));
   return (
-    <Card plain title={u.title ?? "Unusual days"} sub={sub}>
-      <div className="ins-days" onMouseLeave={() => { setHover(null); tip.hide(); }}>
-        {u.bars.map((b, k) => (
-          <div
-            key={b.day}
-            className={`ins-day${k === u.peak ? " ins-day--peak" : ""}`}
-            aria-label={`${label(b.day)}: ${fmtTokens(b.tokens)} tokens${k === u.peak ? `, ${u.ratio.toFixed(1)}× a normal day` : ""}`}
-            onMouseMove={(e) => {
-              setHover(k);
-              tip.show(e, <><b>{label(b.day)}</b><div>Tokens <span>{fmtTokens(b.tokens)}</span></div>{u.normal > 0 && <div>Normal day <span>{fmtTokens(u.normal)}</span></div>}</>);
-            }}
-          >
-            <i style={{ height: `${Math.max(b.tokens ? 2 : 0, (b.tokens / max) * 100)}%` }} />
-            {k === u.peak && <span className="ins-day-mark">{u.ratio.toFixed(1)}×</span>}
-          </div>
-        ))}
-      </div>
-      <div className="weeks-x" aria-hidden="true">
-        <span>{dateText(new Date(u.bars[0].day * 1000), { month: "short", day: "numeric" })}</span>
-        <span>Today</span>
-      </div>
-      {tip.node}
+    <Card title={u.title ?? "Unusual days"} sub={u.sub}>
+      <DailySquares
+        data={days}
+        metric="tokens"
+        showClaude
+        showCodex={false}
+        legend={false}
+        color="var(--bar)"
+        mark={u.peak >= 0 ? { index: u.peak, text: `${u.ratio.toFixed(1)}×` } : undefined}
+        tipFor={(d) => (
+          <>
+            <b>{label(d.day)}</b>
+            <div>Tokens <span>{fmtTokens(d.claude)}</span></div>
+            {u.normal > 0 && <div>Normal day <span>{fmtTokens(u.normal)}</span></div>}
+          </>
+        )}
+      />
     </Card>
   );
 }

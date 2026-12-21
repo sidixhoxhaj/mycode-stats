@@ -256,6 +256,11 @@ export interface PaceView {
   now: number;
   used: number;
   pace: number;
+  /** When the limit is reached at this pace, in unix seconds; null when it isn't before the reset. */
+  hitAt: number | null;
+  /** The window, in unix seconds: x = 0 is `start`, x = 1 is `resetsAt`. */
+  start: number;
+  resetsAt: number;
 }
 
 const weekday = (ts: number) => dateText(new Date(ts * 1000), { weekday: "short" });
@@ -286,7 +291,7 @@ export function weeklyPace(limits: LimitWindow[], records: UsageRecord[], now = 
   const used = r.w.used_percent;
   const resets = weekdayTime(r.w.resets_at);
   if (passed < 86400) {
-    return { title: "Too early to tell", sub: `${Math.round(used)}% used so far. It resets ${resets}.`, line: [], now: passed / len, used, pace: used };
+    return { title: "Too early to tell", sub: `${Math.round(used)}% used so far. It resets ${resets}.`, line: [], now: passed / len, used, pace: used, hitAt: null, start: r.start, resetsAt: r.w.resets_at };
   }
   // Hourly usage for this tool and account inside the window, as a running total.
   const hours = new Map<number, number>();
@@ -304,10 +309,11 @@ export function weeklyPace(limits: LimitWindow[], records: UsageRecord[], now = 
     line.push({ x: (h + 3600 - r.start) / len, y: total ? (run / total) * used : 0 });
   }
   line.push({ x: passed / len, y: used });
+  const hitAt = pace > 100 ? r.start + (100 / used) * passed : null;
   let title: string;
   if (pace < 90) title = "You should stay under your weekly limit";
-  else if (pace <= 100) title = "You're close to your weekly limit";
-  else title = `You could hit your weekly limit on ${weekday(r.start + (100 / used) * passed)}`;
+  else if (pace <= 100 || hitAt === null) title = "You're close to your weekly limit";
+  else title = `You could hit your weekly limit on ${weekday(hitAt)}`;
   return {
     title,
     sub: `${Math.round(used)}% used, on pace for ${Math.round(pace)}% when it resets ${resets}`,
@@ -315,6 +321,9 @@ export function weeklyPace(limits: LimitWindow[], records: UsageRecord[], now = 
     now: passed / len,
     used,
     pace,
+    hitAt,
+    start: r.start,
+    resetsAt: r.w.resets_at,
   };
 }
 
