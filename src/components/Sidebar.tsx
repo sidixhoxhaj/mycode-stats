@@ -7,8 +7,8 @@ export type ViewId = "overview" | "usage" | "projects" | "insights" | "settings"
 export const VIEWS: { id: ViewId; label: string; sub: string; icon: () => ReactNode }[] = [
   { id: "overview", label: "Overview", sub: "", icon: OverviewIcon },
   { id: "usage", label: "Activity", sub: "When and how", icon: UsageIcon },
-  { id: "projects", label: "Projects", sub: "Tokens by project", icon: ProjectsIcon },
   { id: "insights", label: "Insights", sub: "Ways to use less", icon: InsightsIcon },
+  { id: "projects", label: "Projects", sub: "Tokens by project", icon: ProjectsIcon },
   { id: "settings", label: "Settings", sub: "Sources, devices, sync", icon: SettingsIcon },
 ];
 
