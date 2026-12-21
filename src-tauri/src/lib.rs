@@ -868,6 +868,11 @@ fn collect(app: &AppHandle, state: &AppState, do_sync: bool) -> Dataset {
         }
     }
 
+    // Sync turned off here: still signed in, so Settings can show the account and the switch.
+    // Set only now, so the other devices' cached usage above stays hidden.
+    if !status.enabled && settings.supabase.is_set() {
+        status.signed_in_as = load_auth(app).map(|a| a.email);
+    }
     let (est, unk) = apply_pricing(&mut records, &pricing);
     Dataset {
         generated_at: tokenusage_core::now(),
