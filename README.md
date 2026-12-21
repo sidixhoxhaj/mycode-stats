@@ -1,4 +1,4 @@
-# MyCode Stats
+# Token Usage
 
 A small desktop app for macOS, Windows and Linux that shows how much you use **Claude Code** and **Codex**:
 tokens, API-equivalent cost, and what uses the most. It reads the logs those tools already keep on your
@@ -17,16 +17,16 @@ Download the installer for your system from the [Releases](../../releases) page:
 
 | System | File |
 |---|---|
-| macOS (Apple Silicon) | `MyCode.Stats_x.y.z_Mac-Apple-Silicon.dmg` |
-| macOS (Intel) | `MyCode.Stats_x.y.z_Mac-Intel.dmg` |
-| Windows | `MyCode.Stats_x.y.z_x64-setup.exe` |
-| Ubuntu, Debian | `MyCode.Stats_x.y.z_amd64.deb` |
-| Fedora | `MyCode.Stats-x.y.z-1.x86_64.rpm` |
+| macOS (Apple Silicon) | `Token.Usage_x.y.z_Mac-Apple-Silicon.dmg` |
+| macOS (Intel) | `Token.Usage_x.y.z_Mac-Intel.dmg` |
+| Windows | `Token.Usage_x.y.z_x64-setup.exe` |
+| Ubuntu, Debian | `Token.Usage_x.y.z_amd64.deb` |
+| Fedora | `Token.Usage-x.y.z-1.x86_64.rpm` |
 
 The builds are not signed with an Apple or Microsoft certificate, so the first launch needs one extra step:
 
 - **macOS**: open the app once, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
-  Or, in Terminal: `xattr -dr com.apple.quarantine "/Applications/MyCode Stats.app"`
+  Or, in Terminal: `xattr -dr com.apple.quarantine "/Applications/Token Usage.app"`
 - **Windows**: on the SmartScreen prompt click **More info → Run anyway**
 
 **Updates:** on Mac and Windows the app updates itself. It checks once a day, shows a banner, and
@@ -109,9 +109,10 @@ Setup (once), the easy way:
 
 Or by hand:
 
-1. Create a Supabase project, or use an existing one (all tables are prefixed `mycode_`).
+1. Create a Supabase project, or use an existing one (all tables are prefixed `tokenusage_`).
 2. Open **SQL Editor** and run the files in [`supabase/migrations/`](supabase/migrations/) in order.
-   They are safe to run again.
+   A project set up for MyCode Stats (tables starting with `mycode_`) needs only the files it hasn't run
+   yet. Once `0005_rename_to_tokenusage.sql` has run, don't run 0001–0004 again.
 3. Go to **Authentication → Users → Add user** and create a user with an email and password.
 4. Go to **Authentication → Sign In / Providers** and turn off **Allow new users to sign up**.
 5. Copy the **Project URL** and the **publishable key** from **Project Settings → API Keys**.
@@ -123,7 +124,7 @@ everything that machine uploaded.
 
 ## Feedback
 
-Found a bug or have an idea? [Open an issue](https://github.com/sidixhoxhaj/mycode-stats/issues/new/choose).
+Found a bug or have an idea? [Open an issue](https://github.com/sidixhoxhaj/tokenusage/issues/new/choose).
 Pull requests are limited to the project's collaborators; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Development
@@ -135,21 +136,21 @@ Needs Node 22+ and Rust (stable). On Linux also install the
 npm install
 npm run tauri dev        # run the app
 npm run tauri build      # build an installer for this system
-cargo test -p mycode-core
+cargo test -p tokenusage-core
 ```
 
 Browser preview with sample data (no Tauri needed):
 
 ```sh
 python3 scripts/make-demo-logs.py /tmp/demo-home
-HOME=/tmp/demo-home cargo run -p mycode-core --bin mycode-stats-cli -- --json --offline > public/demo.json
+HOME=/tmp/demo-home cargo run -p tokenusage-core --bin tokenusage-cli -- --json --offline > public/demo.json
 python3 scripts/make-demo-logs.py --add-history public/demo.json   # past Claude Code weeks
 npm run dev              # open http://localhost:1420
                          # add ?platform=windows or ?platform=linux for the other skins,
                          # ?onboarding=1 for the first-run setup
 ```
 
-There's also a terminal summary: `cargo run -p mycode-core --bin mycode-stats-cli`.
+There's also a terminal summary: `cargo run -p tokenusage-core --bin tokenusage-cli`.
 
 App icons for every platform (and the tray glyph) come from `python3 scripts/make-icons.py`
 (needs `rsvg-convert` and Pillow).

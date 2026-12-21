@@ -1,34 +1,81 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { type TraySummary, fmtAgo } from "../stats";
+import { type TrayAccount, type TraySummary, fmtAgo, fmtResets, fmtResetAt, toolName } from "../stats";
 import { ToolTile } from "../ui";
-import { OpenIcon, RefreshIcon, WarningIcon } from "../components/Icons";
-import { ShareBar, toolColor, toolTextColor } from "../components/Charts";
+import { platform } from "../ui/platform";
+import { OpenIcon, PowerIcon, RefreshIcon } from "../components/Icons";
 import type { Tool } from "../types";
 
 /** Sample numbers for the browser preview (?tray). */
+const now = Date.now() / 1000;
 const PREVIEW: TraySummary = {
   today: "18.4M",
-  updated: Date.now() / 1000 - 120,
-  pace: "You could hit your weekly limit on Wed",
+  updated: now - 120,
   accounts: [
-    { tool: "claude-code", profile: "Personal", account: "", email: "me@personal.dev", today: "9.1M", week: "61M", session: 39, limits: [] },
-    { tool: "codex", profile: "Personal", account: "", email: "me@personal.dev", today: "2.2M", week: "12M", session: 12, limits: [] },
+    { tool: "claude-code", profile: "Personal", account: "", email: "me@personal.dev", today: "9.1M", week: "61M", session: 39, session_resets: now + 8040, week_used: 71, week_resets: now + 3 * 86400, has_limits: true, limits: [] },
+    { tool: "codex", profile: "Personal", account: "", email: "me@personal.dev", today: "2.2M", week: "12M", session: 12, session_resets: now + 2400, week_used: 20, week_resets: now + 5 * 86400, has_limits: true, limits: [] },
     { tool: "claude-code", profile: "Work", account: "", email: "me@work.example", today: "7.1M", week: "40M", session: null, limits: [] },
   ],
 };
 
-/** The 5-hour limit as a bar in the tool's colour, the percentage on it. */
-function LimitMeter({ value, tool }: { value: number; tool: Tool }) {
-  const v = Math.max(0, Math.min(100, Math.round(value)));
+/** Fill colour of a limit meter: the tool's colour, darker than the chart one so it shows on the track. */
+const meterColor = (t: Tool) => (t === "claude-code" ? "var(--meter-claude)" : "var(--meter-codex)");
+
+/**
+ * One limit on one row: name, a thin bar in the tool's colour, then "39% · 1:35 PM" (when it resets).
+ * A screen reader hears one meter ("5-hour limit, 39% used, resets in 2 h 14 min"), not the row's
+ * parts; without a reading it hears the row's text ("5-hour, No data").
+ */
+function Meter({ label, name, used, resets, tool, idle }: {
+  label: string;
+  name: string;
+  used: number | null;
+  resets?: number | null;
+  tool: Tool;
+  idle: string;
+}) {
+  const v = used === null ? 0 : Math.max(0, Math.min(100, Math.round(used)));
+  const known = used !== null && !!resets;
+  const meta = !known ? idle : `${v}% · ${fmtResetAt(resets)}`;
+  const spoken = known ? `${v}% used, ${fmtResets(resets)}` : idle;
   return (
-    <span className="tray-limit" role="meter" aria-valuenow={v} aria-valuemin={0} aria-valuemax={100} aria-label={`5-hour limit ${v}% used`}>
-      <ShareBar share={v / 100} label={`${v}%`} color={toolColor(tool)} textColor={toolTextColor(tool)} />
-    </span>
+    <div className="tray-meter" title={`${name}: ${spoken}`}>
+      <span className="tray-meter-label" aria-hidden={known || undefined}>{label}</span>
+      {known ? (
+        <span className="tray-meter-track" role="meter" aria-label={name} aria-valuenow={v} aria-valuemin={0} aria-valuemax={100} aria-valuetext={spoken}>
+          <i style={{ width: `${v}%`, background: meterColor(tool) }} />
+        </span>
+      ) : (
+        <span className="tray-meter-track" aria-hidden="true" />
+      )}
+      <span className={`tray-meter-meta${known ? "" : " idle"}`} aria-hidden={known || undefined}>{meta}</span>
+    </div>
   );
 }
 
-/** The menu bar / tray popover: today's tokens, a weekly-limit warning and each account's 5-hour limit. The arrow opens the app. */
+function Account({ a }: { a: TrayAccount }) {
+  // Readings exist, but the 5-hour window has ended: it's "Not in use" rather than unknown.
+  const known = !!a.has_limits;
+  const shown = a.email || a.profile || "Account";
+  // Spoken: "Claude Code, Personal, me@personal.dev", so two "Personal" accounts differ.
+  const spoken = [toolName(a.tool), a.email ? a.profile : "", shown].filter(Boolean).join(", ");
+  return (
+    <section className="tray-account" aria-label={spoken}>
+      <div className="tray-account-head">
+        <span aria-hidden="true"><ToolTile tool={a.tool} /></span>
+        <h2 className="tray-account-name" title={a.email || undefined}>
+          <span className="sr-only">{toolName(a.tool)}, {a.email && a.profile ? `${a.profile}, ` : ""}</span>
+          {shown}
+        </h2>
+        {a.email && a.profile && <span className="tray-profile" aria-hidden="true">{a.profile}</span>}
+      </div>
+      <Meter label="5-hour" name="5-hour limit" used={a.session} resets={a.session_resets} tool={a.tool} idle={known ? "Not in use" : "No data"} />
+      <Meter label="Week" name="Weekly limit" used={a.week_used ?? null} resets={a.week_resets} tool={a.tool} idle="No data" />
+    </section>
+  );
+}
+
+/** The menu bar / tray popover: each account's 5-hour and weekly limits, open and quit. */
 export function TrayPopover() {
   const [s, setS] = useState<TraySummary | null>(api.inTauri ? null : PREVIEW);
   const [, tick] = useState(0);
@@ -39,11 +86,11 @@ export function TrayPopover() {
   useEffect(() => {
     api.getTraySummary().then((x) => x && setS(x)).catch(() => {});
     const stopSummary = api.onTraySummary((x) => { setS(x); setBusy(false); });
-    // "Updated 2 min ago" is relative: refresh it each time the popover opens.
-    const stopOpened = api.onTrayOpened(() => tick((n) => n + 1));
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") api.trayAction("hide").catch(() => {}); };
-    window.addEventListener("keydown", onKey);
-    return () => { stopSummary(); stopOpened(); window.removeEventListener("keydown", onKey); };
+    // "Updated 2 min ago" and the reset times are relative: refresh them each time the popover opens.
+    // Focus moves into the popover, so the keys below work and Tab starts at the first button.
+    const stopOpened = api.onTrayOpened(() => { tick((n) => n + 1); ref.current?.focus(); });
+    ref.current?.focus();
+    return () => { stopSummary(); stopOpened(); };
   }, []);
 
   // Size the window to the content.
@@ -63,48 +110,46 @@ export function TrayPopover() {
     return () => clearTimeout(id);
   }, [busy]);
   const refresh = () => {
+    if (busy) return;
     setBusy(true);
     api.trayAction("refresh").catch(() => setBusy(false));
   };
 
+  // Escape closes; ⌘R / Ctrl+R refreshes; ⌘Q / Ctrl+Q quits.
+  const onKeyDown = (e: KeyboardEvent) => {
+    const mod = e.metaKey || e.ctrlKey;
+    if (e.key === "Escape") api.trayAction("hide").catch(() => {});
+    else if (mod && e.key.toLowerCase() === "r") { e.preventDefault(); refresh(); }
+    else if (mod && e.key.toLowerCase() === "q") { e.preventDefault(); api.trayAction("quit").catch(() => {}); }
+  };
+  const mac = navigator.platform.toLowerCase().includes("mac");
+  const key = (k: string) => (mac ? `⌘${k}` : `Ctrl+${k}`);
+  const quitWord = platform === "windows" ? "Exit" : "Quit";
 
   return (
-    <div className="tray" ref={ref}>
+    <div className="tray" ref={ref} tabIndex={-1} onKeyDown={onKeyDown} aria-labelledby="tray-title">
       <header className="tray-head">
-        <span className="ui-row-text">
-          <span className="tray-title">
-            MyCode Stats
-            <button type="button" className="tray-open" onClick={() => api.trayAction("open")} aria-label="Open MyCode Stats" title="Open MyCode Stats">
-              Open app<OpenIcon />
-            </button>
-          </span>
-          <span>{busy ? "Refreshing…" : s ? `Updated ${fmtAgo(s.updated)}` : "Reading usage…"}</span>
-        </span>
-        {s && <b title="Tokens today, all devices">{s.today}</b>}
-        <button type="button" className="tray-refresh" onClick={refresh} disabled={busy} aria-label="Refresh" title="Refresh">
+        <h1 className="tray-title" id="tray-title">Token Usage</h1>
+        <span className="tray-updated" role="status">{busy ? "Refreshing…" : s ? `Updated ${fmtAgo(s.updated)}` : "Reading usage…"}</span>
+        <button type="button" className="tray-icon-btn" onClick={refresh} aria-disabled={busy || undefined} aria-label="Refresh" aria-keyshortcuts={mac ? "Meta+R" : "Control+R"} title={`Refresh (${key("R")})`}>
           <span className={busy ? "spin" : ""}><RefreshIcon /></span>
         </button>
       </header>
 
-      {s?.pace && (
-        <p className="tray-pace" role="status"><WarningIcon />{s.pace}</p>
-      )}
+      <div className="tray-list">
+        {s && !s.accounts.length && <p className="tray-empty">No usage this week yet.</p>}
+        {s?.accounts.map((a) => <Account key={`${a.tool}|${a.email}`} a={a} />)}
+      </div>
 
-      {!!s?.accounts.length && (
-        <section className="tray-accounts" aria-label="Accounts">
-          <div className="tray-section-head"><b>Accounts</b><span>5-hour limit</span></div>
-          {s.accounts.map((a) => (
-            <div key={`${a.tool}|${a.email}`} className="tray-account">
-              <ToolTile tool={a.tool} />
-              <span className="ui-row-text"><span>{a.profile || a.email}</span><span>{a.email}</span></span>
-              {a.session !== null ? <LimitMeter value={a.session} tool={a.tool} /> : <span className="tray-limit" title="No 5-hour limit reading for this account yet">
-                  <span className="rank-track tray-nodata"><span>No data</span></span>
-                </span>}
-            </div>
-          ))}
-        </section>
-      )}
-
+      <footer className="tray-foot">
+        <button type="button" className="tray-action" onClick={() => api.trayAction("open")}>
+          <OpenIcon />Open Token Usage
+        </button>
+        {/* "Exit" is the Windows word for it, "Quit" the macOS one. */}
+        <button type="button" className="tray-action" onClick={() => api.trayAction("quit")} aria-keyshortcuts={mac ? "Meta+Q" : "Control+Q"} title={`${quitWord} (${key("Q")})`}>
+          <PowerIcon />{quitWord}
+        </button>
+      </footer>
     </div>
   );
 }

@@ -24,9 +24,9 @@
                   │ src (React): filters + stats.ts + SVG charts│
                   └────────────────────────────────────────────┘
                                        ▲
-                     Supabase (optional): mycode_usage_hourly,
-                     mycode_sessions, mycode_machines,
-                     mycode_limits, mycode_settings (RLS)
+                     Supabase (optional): tokenusage_usage_hourly,
+                     tokenusage_sessions, tokenusage_machines,
+                     tokenusage_limits, tokenusage_settings (RLS)
 ```
 
 The app is offline-first. Everything works without Supabase; sync only adds other machines' rows.
@@ -59,8 +59,8 @@ The app is offline-first. Everything works without Supabase; sync only adds othe
 - **Tray + autostart:** closing the window hides it; the app keeps tracking from the tray. Optional
   start at login with `--hidden`. On macOS and Windows the icon opens a popover window (`tray`,
   `views/TrayPopover.tsx`); Linux gets a native menu ([ADR 0015](adr/0015-tray-popover.md)).
-- **Shared settings:** with sync on, profiles and `~/` folders sync through `mycode_settings` (newest
-  change wins) and plan limits through `mycode_limits` ([ADR 0014](adr/0014-sync-limits-and-shared-settings.md)).
+- **Shared settings:** with sync on, profiles and `~/` folders sync through `tokenusage_settings` (newest
+  change wins) and plan limits through `tokenusage_limits` ([ADR 0014](adr/0014-sync-limits-and-shared-settings.md)).
 - **Saved history:** after each scan, this machine's records and sessions are merged with
   `history.json`, so usage stays after Claude Code deletes old logs. Logs win wherever they still
   have anything for a project-hour ([ADR 0020](adr/0020-local-history.md)); sync pushes the result.
@@ -121,4 +121,4 @@ in the header.
   (`scripts/release-manifest.mjs`), writes `latest.json` and creates the release
   ([ADR 0017](adr/0017-signed-updates.md)). macOS builds are ad-hoc signed, not notarized.
 - Updates: `check_update` / `install_update` in `src-tauri` use `tauri-plugin-updater`; Linux
-  `.deb`/`.rpm` installs get a notice from `mycode_core::update`.
+  `.deb`/`.rpm` installs get a notice from `tokenusage_core::update`.

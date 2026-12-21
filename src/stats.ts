@@ -1,5 +1,5 @@
 import type { LimitKind, LimitWindow, Metric, Session, Tool, UsageRecord } from "./types";
-import { dateText, dateTimeText } from "./locale";
+import { dateText, dateTimeText, timeText } from "./locale";
 
 export type Range = "7d" | "30d" | "90d" | "1y" | "all";
 
@@ -531,6 +531,14 @@ export interface TrayAccount {
   week: string;
   /** Current 5-hour limit use (0-100), if known. */
   session: number | null;
+  /** When the current 5-hour window resets, unix seconds. */
+  session_resets?: number | null;
+  /** Current weekly limit use (0-100), if known. */
+  week_used?: number | null;
+  /** When the current weekly window resets, unix seconds. */
+  week_resets?: number | null;
+  /** Whether any limit reading exists for this account (else the popover shows token totals). */
+  has_limits?: boolean;
   /** Native menu lines, e.g. "5-hour 39% · week 12%". */
   limits: string[];
 }
@@ -574,6 +582,7 @@ export function traySummary(records: UsageRecord[], limits: LimitWindow[], updat
       .map((a) => {
         const mine = current.filter((w) => w.tool === a.tool && w.account === a.account);
         const session = mine.find((w) => w.kind === "session");
+        const wk = mine.find((w) => w.kind === "week");
         return {
           tool: a.tool,
           profile: a.profile,
@@ -582,10 +591,34 @@ export function traySummary(records: UsageRecord[], limits: LimitWindow[], updat
           today: fmtTokens(a.today),
           week: fmtTokens(a.week),
           session: session ? Math.round(session.used_percent) : null,
+          session_resets: session?.resets_at ?? null,
+          week_used: wk ? Math.round(wk.used_percent) : null,
+          week_resets: wk?.resets_at ?? null,
+          has_limits: limits.some((w) => w.tool === a.tool && w.account === a.account),
           limits: mine.length ? [`5-hour ${pct(session)} · week ${pct(mine.find((w) => w.kind === "week"))}`] : [],
         };
       }),
   };
+}
+
+/** "resets in 2 h 14 min" within a day, else "resets Mon 09:00". */
+export function fmtResets(ts: number, now = Date.now() / 1000): string {
+  const s = ts - now;
+  if (s <= 60) return "resets now";
+  if (s < 3600) return `resets in ${Math.round(s / 60)} min`;
+  if (s < DAY) {
+    const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
+    return `resets in ${h} h${m ? ` ${m} min` : ""}`;
+  }
+  const d = new Date(ts * 1000);
+  return `resets ${dateText(d, { weekday: "short" })} ${timeText(d, { hour: "2-digit", minute: "2-digit" })}`;
+}
+
+/** When a limit resets, for tight rows: the time today ("1:35 PM"), else weekday and time ("Sat 11:21 AM"). */
+export function fmtResetAt(ts: number, now = Date.now() / 1000): string {
+  const d = new Date(ts * 1000);
+  const time = timeText(d, { hour: "numeric", minute: "2-digit" });
+  return d.toDateString() === new Date(now * 1000).toDateString() ? time : `${dateText(d, { weekday: "short" })} ${time}`;
 }
 
 // ---- plan limits (5-hour session and weekly) ----

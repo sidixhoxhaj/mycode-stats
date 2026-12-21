@@ -157,7 +157,7 @@ export function Onboarding({ data, loading, onLoad, onDone }: {
             <span className="onb-mark" aria-hidden="true">
               <svg viewBox="0 0 64 64"><path d="M12.5 21L23.5 32L12.5 43" fill="none" stroke="#fff" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" /><rect x="30.5" y="36" width="6" height="10" rx="3" fill="#fff" /><rect x="39.5" y="29" width="6" height="17" rx="3" fill="#fff" /><rect x="48.5" y="18" width="6" height="28" rx="3" fill="#fff" /></svg>
             </span>
-            <h1>Welcome to MyCode Stats</h1>
+            <h1>Welcome to Token Usage</h1>
             <p className="onb-lead">See how much you use Claude Code and Codex, what it would cost on the API, and where the tokens go.</p>
             <div className="onb-features">
               {FEATURES.map((f) => (
@@ -262,7 +262,7 @@ export function Onboarding({ data, loading, onLoad, onDone }: {
 
         {step === "access" && (
           <>
-            <h1>What MyCode Stats can access</h1>
+            <h1>What Token Usage can access</h1>
             <p className="onb-lead">Everything it touches, and why. Change these any time in Settings.</p>
             <h2>Always</h2>
             <Card as="div" className="onb-card">
@@ -280,7 +280,7 @@ export function Onboarding({ data, loading, onLoad, onDone }: {
                   <Switch label="Claude plan limits" checked={hookOn} onChange={(on) => toggle(async () => setHooks(await api.setClaudeLimitHooks(on)))} />
                 </Item>
               )}
-              <Item icon={<Badge tint="accent"><PowerIcon /></Badge>} title="Open at login" sub="Adds MyCode Stats to Login Items, so it keeps counting from the menu bar.">
+              <Item icon={<Badge tint="accent"><PowerIcon /></Badge>} title="Open at login" sub="Adds Token Usage to Login Items, so it keeps counting from the menu bar.">
                 <Switch label="Open at login" checked={autostart} onChange={(on) => toggle(async () => { await api.setAutostart(on); setAutostart(on); })} />
               </Item>
             </Card>

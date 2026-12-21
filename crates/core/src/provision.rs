@@ -13,12 +13,25 @@ use std::time::{Duration, Instant};
 const API: &str = "https://api.supabase.com/v1";
 
 /// The schema, safe to run more than once: it also brings older projects up to date.
-pub const SCHEMA_SQL: [&str; 4] = [
+/// 0001–0004 create and update the tables under their old `mycode_` names; 0005 renames them
+/// (ADR 0025). On a project that's already renamed only 0005 runs (see [`add_tables`]), since the
+/// older files can't run against the views left under the old names.
+pub const SCHEMA_SQL: [&str; 5] = [
     include_str!("../../../supabase/migrations/0001_init.sql"),
     include_str!("../../../supabase/migrations/0002_limits_and_settings.sql"),
     include_str!("../../../supabase/migrations/0003_session_features.sql"),
     include_str!("../../../supabase/migrations/0004_limit_resets.sql"),
+    include_str!("../../../supabase/migrations/0005_rename_to_tokenusage.sql"),
 ];
+
+/// The schema files to run on a project, given whether its tables already have the new names.
+pub fn schema_for(renamed: bool) -> &'static [&'static str] {
+    if renamed {
+        &SCHEMA_SQL[4..]
+    } else {
+        &SCHEMA_SQL
+    }
+}
 
 #[derive(Serialize, Clone, Debug)]
 pub struct Org {
@@ -35,7 +48,7 @@ pub struct Project {
     pub region: String,
     /// Running and reachable; paused projects can't be set up until restored.
     pub active: bool,
-    /// Already has the MyCode Stats tables (set up from another device).
+    /// Already has the Token Usage tables (set up from another device).
     pub has_tables: bool,
 }
 
@@ -213,12 +226,19 @@ pub fn query(token: &str, reference: &str, sql: &str, read_only: bool) -> Result
         .map_err(|e| e.to_string())
 }
 
-fn has_tables(token: &str, reference: &str) -> bool {
-    let sql = "select to_regclass('public.mycode_usage_hourly') is not null as ok";
-    query(token, reference, sql, true)
+/// Whether `public.<table>` exists (a fixed name of ours, never user input).
+fn exists(token: &str, reference: &str, table: &str) -> bool {
+    let sql = format!("select to_regclass('public.{table}') is not null as ok");
+    query(token, reference, &sql, true)
         .ok()
         .and_then(|v| v.get(0).and_then(|r| r["ok"].as_bool()))
         .unwrap_or(false)
+}
+
+/// Whether the project has the app's tables, under the new or the old name (ADR 0025).
+fn has_tables(token: &str, reference: &str) -> bool {
+    exists(token, reference, "tokenusage_usage_hourly")
+        || exists(token, reference, "mycode_usage_hourly")
 }
 
 fn to_project(token: &str, p: &Value) -> Project {
@@ -347,7 +367,8 @@ pub fn add_tables(token: &str, reference: &str) -> Result<(), String> {
     check_ref(reference)?;
     let start = Instant::now();
     loop {
-        let r = SCHEMA_SQL
+        let renamed = exists(token, reference, "tokenusage_usage_hourly");
+        let r = schema_for(renamed)
             .iter()
             .try_for_each(|sql| query(token, reference, sql, false).map(|_| ()));
         match r {
@@ -485,6 +506,13 @@ pub fn finish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn renamed_projects_only_run_the_rename() {
+        assert_eq!(schema_for(false).len(), SCHEMA_SQL.len());
+        assert_eq!(schema_for(true), &SCHEMA_SQL[4..]);
+        assert!(schema_for(true)[0].contains("tokenusage_"));
+    }
 
     #[test]
     fn schema_is_safe_to_run_twice() {

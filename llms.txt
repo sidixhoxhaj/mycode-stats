@@ -1,4 +1,4 @@
-# mycode-stats
+# tokenusage
 
 > Desktop app (Tauri 2: Rust + React) that reads local Claude Code and Codex session logs and shows usage and API-equivalent token cost, with work/personal profiles and optional Supabase sync of counts only.
 

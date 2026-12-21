@@ -1,16 +1,16 @@
 [package]
-name = "mycode-core"
-version = "1.0.3"
+name = "tokenusage-core"
+version = "1.0.0"
 edition = "2021"
 description = "Parses Claude Code and Codex logs into usage and cost stats"
 license = "MIT"
 
 [lib]
-name = "mycode_core"
+name = "tokenusage_core"
 path = "src/lib.rs"
 
 [[bin]]
-name = "mycode-stats-cli"
+name = "tokenusage-cli"
 path = "src/bin/cli.rs"
 
 [dependencies]

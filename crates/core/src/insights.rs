@@ -53,7 +53,12 @@ const BUILD_DIRS: &[&str] = &[
     "out",
     "coverage",
 ];
-const BUILD_FILES: &[&str] = &["package-lock.json", "yarn.lock", "pnpm-lock.yaml", "Cargo.lock"];
+const BUILD_FILES: &[&str] = &[
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "Cargo.lock",
+];
 const AGENT_READ_TOOLS: &[&str] = &["Read", "Grep", "Glob", "LS", "WebFetch", "WebSearch"];
 
 /// One parsed log file, as the scanner hands it over.
@@ -388,7 +393,13 @@ fn rel_path(cwd: &str, path: &str) -> String {
         _ => {
             let parts: Vec<&str> = p.split('/').filter(|s| !s.is_empty()).collect();
             let name = parts.last().copied().unwrap_or("");
-            match parts.iter().rev().skip(1).copied().find(|d| BUILD_DIRS.contains(d)) {
+            match parts
+                .iter()
+                .rev()
+                .skip(1)
+                .copied()
+                .find(|d| BUILD_DIRS.contains(d))
+            {
                 Some(dir) => format!("…/{dir}/{name}"),
                 None => format!("…/{name}"),
             }
@@ -416,8 +427,21 @@ fn lookup_command(label: &str) -> bool {
     let b = w.next().unwrap_or("");
     matches!(
         a,
-        "grep" | "rg" | "find" | "fd" | "ls" | "cat" | "head" | "tail" | "wc" | "tree" | "pwd"
-            | "which" | "pytest" | "jest" | "vitest"
+        "grep"
+            | "rg"
+            | "find"
+            | "fd"
+            | "ls"
+            | "cat"
+            | "head"
+            | "tail"
+            | "wc"
+            | "tree"
+            | "pwd"
+            | "which"
+            | "pytest"
+            | "jest"
+            | "vitest"
     ) || (a == "git" && matches!(b, "status" | "log" | "diff" | "show" | "grep" | "blame"))
         || b.contains("test")
 }
@@ -561,7 +585,7 @@ fn failing_command(chains: &[Chain]) -> Vec<Finding> {
         // (command hash, error hash, label, requests that made each try, first ts)
         let mut streak: Option<(u64, u64, &str, Vec<Option<usize>>, i64)> = None;
         let close = |st: Option<(u64, u64, &str, Vec<Option<usize>>, i64)>,
-                         out: &mut Vec<Finding>| {
+                     out: &mut Vec<Finding>| {
             let Some((_, _, label, tries, at)) = st else {
                 return;
             };
@@ -674,10 +698,7 @@ fn steady(run: &[(usize, u64, i64)]) -> bool {
     if med <= 0 {
         return false;
     }
-    let near = gaps
-        .iter()
-        .filter(|g| (**g - med).abs() * 5 <= med)
-        .count();
+    let near = gaps.iter().filter(|g| (**g - med).abs() * 5 <= med).count();
     near * 5 >= gaps.len() * 4
 }
 
@@ -698,7 +719,11 @@ fn model_switch(chains: &[Chain]) -> Vec<Finding> {
             }
             let n = written.min(p.ctx);
             let mut f = Finding::new(InsightKind::ModelSwitch, c, r.ts)
-                .label(format!("{} → {}", short_model(&p.model), short_model(&r.model)))
+                .label(format!(
+                    "{} → {}",
+                    short_model(&p.model),
+                    short_model(&r.model)
+                ))
                 .tokens(n);
             f.claims
                 .push((r.key.clone(), n as f64 * write_price(c.tool, r)));
@@ -792,10 +817,7 @@ fn sessions<'c, 'a>(chains: &'c [Chain<'a>]) -> Vec<Vec<&'c Chain<'a>>> {
             })
             .push(c);
     }
-    order
-        .into_iter()
-        .filter_map(|s| by.remove(s))
-        .collect()
+    order.into_iter().filter_map(|s| by.remove(s)).collect()
 }
 
 fn edits<'a>(group: &[&Chain<'a>]) -> (HashSet<&'a str>, u32) {
@@ -833,7 +855,11 @@ fn too_many_agents(chains: &[Chain]) -> Vec<Finding> {
             continue;
         }
         agents.sort_by_key(|c| c.reqs[0].ts);
-        let lead = group.iter().find(|c| c.main()).copied().unwrap_or(agents[0]);
+        let lead = group
+            .iter()
+            .find(|c| c.main())
+            .copied()
+            .unwrap_or(agents[0]);
         let mut f = Finding::new(InsightKind::TooManyAgents, lead, agents[0].reqs[0].ts);
         f.amount = ids.len() as u64;
         f.case_count = f.amount;
@@ -869,7 +895,8 @@ fn small_edits_on_big_model(chains: &[Chain], cheaper: Option<Price>) -> Vec<Fin
             .next()
             .map(|p| p.rsplit(['/', '\\']).next().unwrap_or_default().to_string())
             .unwrap_or_default();
-        let mut f = Finding::new(InsightKind::SmallEditsOnBigModel, group[0], reqs[0].ts).label(name);
+        let mut f =
+            Finding::new(InsightKind::SmallEditsOnBigModel, group[0], reqs[0].ts).label(name);
         f.big = Some(big);
         for r in &reqs {
             f.tokens += r.tokens.total();
@@ -881,7 +908,9 @@ fn small_edits_on_big_model(chains: &[Chain], cheaper: Option<Price>) -> Vec<Fin
     for f in out.iter().filter(|f| !f.claims.is_empty()) {
         *per.entry((f.tool, f.project.clone())).or_default() += 1;
     }
-    out.retain(|f| per.get(&(f.tool, f.project.clone())).copied().unwrap_or(0) >= MIN_SMALL_SESSIONS);
+    out.retain(|f| {
+        per.get(&(f.tool, f.project.clone())).copied().unwrap_or(0) >= MIN_SMALL_SESSIONS
+    });
     out
 }
 
@@ -1054,10 +1083,7 @@ fn repeated_prompt(chains: &[Chain], loops: &HashSet<u64>) -> Vec<Finding> {
     }
     let mut out = Vec::new();
     for ((_, project, _), uses) in by {
-        let sessions: HashSet<&str> = uses
-            .iter()
-            .map(|u| chains[u.0].session.as_str())
-            .collect();
+        let sessions: HashSet<&str> = uses.iter().map(|u| chains[u.0].session.as_str()).collect();
         if uses.len() < PROMPT_MIN_TIMES || sessions.len() < PROMPT_MIN_SESSIONS {
             continue;
         }
@@ -1198,9 +1224,11 @@ pub fn compute(files: &[LogFile], pricing: &Pricing, machine: &str, now: i64) ->
         }
         let count = fs.iter().map(|f| f.count).sum();
         let amount = match kind {
-            InsightKind::RepeatedReads => {
-                fs.iter().map(|f| f.label.as_str()).collect::<HashSet<_>>().len() as u64
-            }
+            InsightKind::RepeatedReads => fs
+                .iter()
+                .map(|f| f.label.as_str())
+                .collect::<HashSet<_>>()
+                .len() as u64,
             InsightKind::HugeOutput => fs.iter().map(|f| f.tokens).sum::<u64>() / fs.len() as u64,
             _ => fs.iter().map(|f| f.amount).max().unwrap_or(0),
         };
@@ -1409,7 +1437,10 @@ mod tests {
                 ..Default::default()
             },
         );
-        saved(&[b.file("r", "/nowhere/app", "s1")], InsightKind::BreakReturn)
+        saved(
+            &[b.file("r", "/nowhere/app", "s1")],
+            InsightKind::BreakReturn,
+        )
     }
 
     #[test]
@@ -1529,7 +1560,10 @@ mod tests {
         let granted: f64 = a.findings.iter().map(|f| f.granted).sum();
         assert!(granted <= a.total + 1e-9);
         assert!(a.findings.iter().any(|f| f.kind == InsightKind::HugeOutput));
-        assert!(a.findings.iter().any(|f| f.kind == InsightKind::LongSession));
+        assert!(a
+            .findings
+            .iter()
+            .any(|f| f.kind == InsightKind::LongSession));
         let ins = compute(&files, &Pricing::builtin(), "mac", NOW);
         let sum: f64 = ins.iter().map(|i| i.share).sum();
         assert!(sum <= 100.0 + 1e-9, "{sum}");
@@ -1571,7 +1605,11 @@ mod tests {
         for i in 0..4 {
             b.req(SONNET, read(10_000));
             if i >= 2 {
-                cost3 += Pricing::builtin().lookup(SONNET).0.unwrap().cost(&read(10_000));
+                cost3 += Pricing::builtin()
+                    .lookup(SONNET)
+                    .0
+                    .unwrap()
+                    .cost(&read(10_000));
             }
             b.tool(StepKind::Command {
                 id: format!("c{i}"),
@@ -1629,7 +1667,7 @@ mod tests {
 
     #[test]
     fn instructions_count_imports_inside_the_project() {
-        let base = std::env::temp_dir().join(format!("mycode-instr-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("tokenusage-instr-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let d = base.join("project");
         std::fs::create_dir_all(d.join("docs")).unwrap();
@@ -1643,7 +1681,11 @@ mod tests {
         )
         .unwrap();
         std::fs::write(d.join("docs/notes.txt"), &body).unwrap();
-        std::fs::write(d.join("docs/more.md"), format!("# More\n@../CLAUDE.md\n{body}")).unwrap();
+        std::fs::write(
+            d.join("docs/more.md"),
+            format!("# More\n@../CLAUDE.md\n{body}"),
+        )
+        .unwrap();
         let i = read_instructions(&d.to_string_lossy(), "CLAUDE.md").unwrap();
         assert_eq!(i.lines, 304, "both files once, no loop");
         assert!(read_instructions(&d.to_string_lossy(), "AGENTS.md").is_none());

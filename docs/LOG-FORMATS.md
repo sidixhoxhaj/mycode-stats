@@ -135,7 +135,7 @@ Every line is `{"timestamp", "type", "payload"}`. Types used:
 ## Claude Code plan limits (status line snapshot)
 
 Claude Code doesn't log its plan limits. When tracking is on (ADR 0012), its status line saves its input
-to `<config>/mycode-stats-limits.json`. Only this part is read:
+to `<config>/tokenusage-limits.json`. Only this part is read:
 
 ```json
 {"rate_limits":{"five_hour":{"used_percentage":23.5,"resets_at":1738425600},

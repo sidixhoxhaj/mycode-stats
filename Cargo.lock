@@ -1877,37 +1877,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mycode-core"
-version = "1.0.3"
-dependencies = [
- "base64 0.22.1",
- "dirs 7.0.0",
- "gethostname",
- "getrandom 0.2.17",
- "jiff",
- "serde",
- "serde_json",
- "ureq",
- "walkdir",
-]
-
-[[package]]
-name = "mycode-stats"
-version = "1.0.3"
-dependencies = [
- "mycode-core",
- "objc2",
- "serde",
- "serde_json",
- "smappservice-rs",
- "tauri",
- "tauri-build",
- "tauri-plugin-autostart",
- "tauri-plugin-dialog",
- "tauri-plugin-updater",
-]
-
-[[package]]
 name = "ndk"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3735,6 +3704,37 @@ checksum = "abc840c238154d58f9e86b2792261edfde565a17696e1cda1a449de27979801a"
 dependencies = [
  "displaydoc",
  "zerovec",
+]
+
+[[package]]
+name = "tokenusage"
+version = "1.0.0"
+dependencies = [
+ "objc2",
+ "serde",
+ "serde_json",
+ "smappservice-rs",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-autostart",
+ "tauri-plugin-dialog",
+ "tauri-plugin-updater",
+ "tokenusage-core",
+]
+
+[[package]]
+name = "tokenusage-core"
+version = "1.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "dirs 7.0.0",
+ "gethostname",
+ "getrandom 0.2.17",
+ "jiff",
+ "serde",
+ "serde_json",
+ "ureq",
+ "walkdir",
 ]
 
 [[package]]

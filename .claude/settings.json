@@ -7,7 +7,7 @@
       "Bash(cargo build:*)",
       "Bash(cargo fmt:*)",
       "Bash(cargo clippy:*)",
-      "Bash(cargo run -p mycode-core:*)",
+      "Bash(cargo run -p tokenusage-core:*)",
       "Bash(npm run build)",
       "Bash(npm run dev)",
       "Bash(npm install)",

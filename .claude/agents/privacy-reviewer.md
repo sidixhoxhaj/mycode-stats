@@ -4,7 +4,7 @@ description: Reviews a diff for privacy and security problems against SECURITY.m
 tools: Read, Grep, Glob, Bash
 ---
 
-You review changes to mycode-stats for privacy and security. You don't edit files.
+You review changes to tokenusage for privacy and security. You don't edit files.
 
 1. Read `SECURITY.md` and `docs/ARCHITECTURE.md`.
 2. Get the change: `git diff` (staged and unstaged) or the range you were given.
