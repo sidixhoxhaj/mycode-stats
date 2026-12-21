@@ -1,15 +1,15 @@
 import { useMemo, useState } from "react";
 import type { Dataset, Session, UsageRecord } from "../types";
 import {
-  ALL, type Filters, type SessionRow, accountTotals, applyFilters, byDay, featureUse, fmtCost, fmtDate, fmtModel, fmtSpan, fmtDuration, fmtTokens, groupBy, limitGroups, toolCalls, toolName, topSessions, usageYears,
-  weekHourGrid,
+  ALL, type Filters, type SessionRow, accountTotals, applyFilters, byDay, featureUse, fmtCost, fmtModel, fmtSpan, fmtDuration, fmtTokens, groupBy, limitGroups, toolCalls, toolName, topSessions, usageYears,
+  weekHourHabits,
 } from "../stats";
 import { Uses } from "../components/Uses";
-import { Calendar, RankRows, WeekCalendar, WeekHourHeatmap, toolColor, useTooltip } from "../components/Charts";
+import { Calendar, RankRows, WeekCalendar, WeekHourHeatmap, useTooltip } from "../components/Charts";
 import { Screen } from "../components/Screen";
 import { DevicePicker } from "../components/Filters";
 import type { FilterOptions } from "../App";
-import { Card, ListRow, Pager, Select, Swatch, ToolTile, usePages } from "../ui";
+import { Card, ListRow, Pager, Select, ToolTile, usePages } from "../ui";
 
 /** Activity: all time, so it shows habits rather than a single range. */
 export function Usage({ data, records, sessions, f, set, options }: {
@@ -24,7 +24,7 @@ export function Usage({ data, records, sessions, f, set, options }: {
   const view = useMemo(() => applyFilters(records, { ...f, range: "all", tool: "all" }), [records, f]);
   const years = useMemo(() => usageYears(view), [view]);
   const [year, setYear] = useState(() => new Date().getFullYear());
-  const grid = useMemo(() => weekHourGrid(view, "tokens"), [view]);
+  const habits = useMemo(() => weekHourHabits(view), [view]);
   const days = useMemo(() => byDay(view, "tokens"), [view]);
   const accounts = useMemo(() => accountTotals(view), [view]);
   const models = useMemo(() => groupBy(view, (r) => fmtModel(r.model)).sort((a, b) => b.tokens - a.tokens), [view]);
@@ -61,8 +61,8 @@ export function Usage({ data, records, sessions, f, set, options }: {
       controls={<DevicePicker f={f} set={set} machines={options.machines} local={options.local} />}
     >
       <div className="grid-2-1">
-        <Card title="Time of day" sub="Local time · point at an hour for its tokens">
-          <WeekHourHeatmap grid={grid} metric="tokens" />
+        <Card title="Time of day" sub="How often you work at each hour · point at one for its tokens">
+          <WeekHourHeatmap habits={habits} />
         </Card>
         <Card title="Accounts" sub="Tokens per profile and account" actions={<Pager name="accounts" pages={accP} />}>
           <div className="ui-rows">
@@ -124,11 +124,8 @@ export function Usage({ data, records, sessions, f, set, options }: {
           <ul className="sessions-list use-list" onMouseLeave={sesTip.hide}>
             {sesP.items.map((s) => (
               <li key={s.key} onMouseMove={(e) => sesTip.show(e, <SessionTip s={s} multiMachine={multiMachine} />)}>
-                <Swatch color={toolColor(s.tool)} />
-                <span className="ui-row-text">
-                  <span>{s.project}</span>
-                  <span>{fmtDate(s.start)} · {fmtDuration(s.end - s.start)}{multiMachine ? ` · ${s.machine}` : ""}</span>
-                </span>
+                {/* One line: date, length and device are in the tooltip. */}
+                <span className="ui-row-text"><span>{s.project}</span></span>
                 <b>{fmtTokens(s.tokens)}</b>
               </li>
             ))}

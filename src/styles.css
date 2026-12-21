@@ -125,6 +125,7 @@ html.mac .shell.collapsed .page-head { padding-left: max(86px, calc((100% - var(
 .chart svg { display: block; }
 .grid { stroke: var(--grid); stroke-width: 1; }
 .baseline { stroke: var(--baseline); stroke-width: 1; }
+.chart-mark { fill: var(--text-primary); font-size: var(--text-caption); font-weight: 600; }
 .axis { fill: var(--text-secondary); color: var(--text-secondary); font-size: var(--text-caption); font-variant-numeric: tabular-nums; }
 
 .tooltip {
@@ -159,17 +160,18 @@ html.mac .shell.collapsed .page-head { padding-left: max(86px, calc((100% - var(
 
 .rank { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 2px; }
 /* Each row lights up under the pointer, like the Skills rows; padding is pulled back so bars stay aligned. */
-.rank > li { margin: 0 -8px; padding: 6px 8px; border-radius: var(--radius-row); transition: background-color 120ms ease; }
+.rank > li { margin: 0 -8px; padding: 2px 8px; border-radius: var(--radius-row); transition: background-color 120ms ease; }
 .rank > li:hover { background: var(--hover); }
 @media (prefers-reduced-motion: reduce) { .rank > li { transition: none; } }
-.rank-top { display: flex; justify-content: space-between; gap: 8px; }
-.rank-top span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rank-top span + span { font-variant-numeric: tabular-nums; color: var(--text-secondary); }
-.rank-track { display: flex; align-items: center; height: 18px; margin-top: 6px; border-radius: 6px; background: var(--track); overflow: hidden; }
+/* One line per row: name, bar, number. */
+.rank-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank-value { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.rank-track { display: flex; align-items: center; height: 16px; border-radius: 5px; background: var(--track); overflow: hidden; }
 .rank-track i { display: flex; align-items: center; justify-content: flex-end; flex: none; height: 100%; min-width: 3px; border-radius: inherit; font-style: normal; }
 .rank-track i span, .rank-pct { font-size: var(--text-caption); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; }
 .rank-track i span { padding: 0 7px; color: var(--bar-text); }
 .rank-pct { margin-left: 6px; color: var(--text-secondary); }
+.share-pct { margin-left: auto; padding: 0 7px; }
 
 /* ---- Activity ---- */
 .sessions-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -177,15 +179,15 @@ html.mac .shell.collapsed .page-head { padding-left: max(86px, calc((100% - var(
 .sessions-list > li > b { font-weight: 600; font-variant-numeric: tabular-nums; }
 /* Skills rows: the whole row lights up under the pointer; padding is pulled back so text stays aligned. */
 .use-list { gap: 2px; }
-.use-list > li { margin: 0 -8px; padding: 6px 8px; border-radius: var(--radius-row); transition: background-color 120ms ease; cursor: default; }
+.use-list > li { margin: 0 -8px; padding: 2px 8px; border-radius: var(--radius-row); transition: background-color 120ms ease; cursor: default; }
 .use-list > li:hover { background: var(--hover); }
 /* One row height for lists and bars, and room for a full page of 5 rows, so cards side by side line up
    and a short last page keeps its size instead of stretching. */
-:root { --rank-row: 54px; --rank-gap: 2px; --rank-page: 5; }
+:root { --rank-row: 34px; --rank-gap: 2px; --rank-page: 5; }
+/* Lists and bars: one line per row, one height, room for a full page of rows. */
 .use-list, .rank { gap: var(--rank-gap); min-height: calc(var(--rank-page) * var(--rank-row) + (var(--rank-page) - 1) * var(--rank-gap)); }
 .use-list > li { box-sizing: border-box; height: var(--rank-row); }
-.rank > li { box-sizing: border-box; height: var(--rank-row); display: flex; flex-direction: column; justify-content: center; }
-.rank-track { margin-top: 5px; }
+.rank > li { box-sizing: border-box; height: var(--rank-row); display: grid; grid-template-columns: minmax(0, 32%) minmax(0, 1fr) 5em; align-items: center; gap: 12px; }
 @media (prefers-reduced-motion: reduce) { .use-list > li { transition: none; } }
 
 /* ---- Projects ---- */
@@ -622,5 +624,12 @@ html[data-platform="windows"] .tray-actions button:hover { background: var(--hov
 /* Weekly limit: the day calendar's columns, one row of taller squares. */
 .week-grid { grid-template-rows: 1fr; }
 .week-grid i { aspect-ratio: 1 / 2; }
+/* A time range (Overview): few weeks, so each square fills its column at a fixed height. */
+.week-grid--range i {
+  aspect-ratio: auto; height: 32px; display: grid; place-items: center; min-width: 0; overflow: hidden;
+  font-size: var(--text-caption); font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.limit-weeks { margin-top: 16px; }
+.limit-weeks > h3 { margin: 0 0 8px; font-size: var(--text-body); font-weight: 600; }
 /* Days and weeks still to come: the empty colour, fainter, so the year keeps its full shape. */
 .cal-grid i.upcoming { background: var(--empty); opacity: 0.45; }

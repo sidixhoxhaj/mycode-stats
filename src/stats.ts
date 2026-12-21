@@ -132,13 +132,47 @@ export function daily(records: UsageRecord[], start: number, metric: Metric): Da
 }
 
 /** [weekday Mon=0..Sun=6][hour 0..23] in local time. */
-export function weekHourGrid(records: UsageRecord[], metric: Metric): number[][] {
-  const g = Array.from({ length: 7 }, () => new Array(24).fill(0));
+/** One hour of one weekday, over all time. */
+export interface HourHabit {
+  /** Share of weeks, from first use to last, with any usage in this hour: 0 to 1. */
+  share: number;
+  /** Weeks with usage in this hour. */
+  active: number;
+  /** Median tokens in this hour on the days it was used: a typical session size, unmoved by one-off spikes. */
+  typical: number;
+  /** All-time tokens in this hour. */
+  total: number;
+}
+
+/** When you usually work: a 7 × 24 grid (Monday first, local hours) of how regular and how big each hour is. */
+export function weekHourHabits(records: UsageRecord[]): { grid: HourHabit[][]; weeks: number } {
+  // Tokens per local date and hour: one value per time a slot happened.
+  const perHour = new Map<string, { day: number; hour: number; tokens: number }>();
+  let first = Infinity;
+  let last = -Infinity;
   for (const r of records) {
+    const t = tokensOf(r);
+    if (t <= 0) continue;
     const d = new Date(r.hour * 1000);
-    g[(d.getDay() + 6) % 7][d.getHours()] += value(r, metric);
+    const key = `${dayKey(r.hour)}|${d.getHours()}`;
+    const e = perHour.get(key);
+    if (e) e.tokens += t;
+    else perHour.set(key, { day: (d.getDay() + 6) % 7, hour: d.getHours(), tokens: t });
+    first = Math.min(first, r.hour);
+    last = Math.max(last, r.hour);
   }
-  return g;
+  const weeks = perHour.size ? Math.round((weekStart(last) - weekStart(first)) / (7 * 86400)) + 1 : 0;
+  const values: number[][][] = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => []));
+  for (const e of perHour.values()) values[e.day][e.hour].push(e.tokens);
+  const grid = values.map((row) =>
+    row.map((v) => {
+      const sorted = [...v].sort((a, b) => a - b);
+      const mid = sorted.length >> 1;
+      const typical = !sorted.length ? 0 : sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+      return { share: weeks ? v.length / weeks : 0, active: v.length, typical, total: v.reduce((a, b) => a + b, 0) };
+    }),
+  );
+  return { grid, weeks };
 }
 
 export function byDay(records: UsageRecord[], metric: Metric): Map<string, number> {

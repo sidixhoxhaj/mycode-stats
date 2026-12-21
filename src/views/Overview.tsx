@@ -4,8 +4,8 @@ import { type Filters, daily, fmtAgo, fmtTokens, limitGroups, rangeStart, subage
 import type { FilterOptions } from "../App";
 import { Screen } from "../components/Screen";
 import { AccountPicker, DevicePicker, RangePicker } from "../components/Filters";
-import { DailyBars, PlanLimits } from "../components/Charts";
-import { Button, Card, Legend, Stat } from "../ui";
+import { DailySquares, PlanLimits } from "../components/Charts";
+import { Button, Card, Stat } from "../ui";
 
 export function Overview({ data, records, view, f, set, options, hooks, hookError, onTrackClaude }: {
   data: Dataset | null;
@@ -23,7 +23,7 @@ export function Overview({ data, records, view, f, set, options, hooks, hookErro
   const days = useMemo(() => daily(view, start, "tokens"), [view, start]);
   const sub = useMemo(() => subagentShare(view, "tokens"), [view]);
   // Limits are per account: they ignore the range, machine, project and profile filters.
-  const limits = useMemo(() => limitGroups(data?.limits ?? [], records, f, 20), [data?.limits, records, f]);
+  const limits = useMemo(() => limitGroups(data?.limits ?? [], records, f, Infinity), [data?.limits, records, f]);
   const dayCount = days.length || 1;
   const showClaude = f.tool !== "codex";
   const showCodex = f.tool !== "claude-code" && options.hasCodex;
@@ -65,26 +65,17 @@ export function Overview({ data, records, view, f, set, options, hooks, hookErro
       </section>
 
       <Card
-        plain
         title="Daily tokens"
         sub="Point at a day to see its tokens"
-        actions={
-          <Legend
-            items={[
-              ...(showClaude ? [{ label: "Claude Code", color: "var(--series-claude)" }] : []),
-              ...(showCodex ? [{ label: "Codex", color: "var(--series-codex)" }] : []),
-            ]}
-          />
-        }
       >
-        <DailyBars data={days} metric="tokens" showClaude={showClaude} showCodex={showCodex} />
+        <DailySquares data={days} metric="tokens" showClaude={showClaude} showCodex={showCodex} />
       </Card>
 
       {hookError && <p className="error">{hookError}</p>}
       {limits.length > 0 ? (
-        <PlanLimits groups={limits} metric="tokens" extra={trackingNote} />
+        <PlanLimits groups={limits} metric="tokens" from={start} extra={trackingNote} />
       ) : (
-        <Card plain title="Plan limits" sub="5-hour sessions and weekly limits">
+        <Card title="Plan limits" sub="5-hour sessions and weekly limits">
           {trackingNote}
           <p className="ui-empty">No limit readings yet.{options.hasCodex ? " Codex adds them as you use it." : ""}</p>
         </Card>
