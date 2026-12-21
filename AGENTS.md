@@ -101,11 +101,22 @@ Before finishing any change, run `cargo test -p tokenusage-core` and `npm run bu
 If a change alters architecture, storage, privacy or a dependency, add an ADR: copy
 `docs/adr/0000-template.md` to the next number and link it from `docs/adr/README.md`.
 
+## Branches and pull requests
+
+- One branch per version, named `release/X.Y.Z` (not after a feature, and not `vX.Y.Z`, which is the
+  tag). Every feature and fix of that version goes on it.
+- One pull request per version, titled `Token Usage X.Y.Z`. Its description is the release notes:
+  what changed for the user, grouped under **New**, **Improved** and **Fixed**, in plain words. Put
+  checks and anything technical under a last **For developers** heading. The Release workflow copies
+  the description onto the GitHub release.
+- Pick the version by what's in it: a new feature raises the middle number (1.1.0), fixes only the
+  last (1.1.1).
+
 ## Releasing a version
 
 Ask the maintainer before bumping, merging or tagging. Then, in this order:
 
-1. Bump `version` on the PR branch in `package.json`, `src-tauri/tauri.conf.json`,
+1. Bump `version` on the `release/X.Y.Z` branch in `package.json`, `src-tauri/tauri.conf.json`,
    `src-tauri/Cargo.toml` and `crates/core/Cargo.toml` (lockfiles follow), run the checks, push.
 2. If the PR is a draft, mark it ready for review.
 3. Squash-merge the PR into `main`, so `main` has one commit per PR.
