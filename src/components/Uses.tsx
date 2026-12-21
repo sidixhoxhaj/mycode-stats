@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { type FeatureUse, type ProjectCount, fmtCost, fmtTokens } from "../stats";
 import type { Tool } from "../types";
-import { RankRows, toolColor, useTooltip } from "./Charts";
-import { Card, Pager, Swatch, usePages } from "../ui";
+import { RankRows, useTooltip } from "./Charts";
+import { Card, Pager, usePages } from "../ui";
 
 /** One row of a card: a count (in `tokens`), with what the tooltip shows about it. */
 interface Item {
@@ -179,28 +179,6 @@ export function Uses({ uses, label, branches = true, columns = 2, projects = fal
   );
 }
 
-/** "~/.claude/skills · 7 projects": where it comes from, then how widely it's used. */
-function rowSub(g: Item, projects: boolean): string {
-  const from = g.where?.length
-    ? `${source(g.where[0]).text}${g.where.length > 1 ? ` +${g.where.length - 1}` : ""}`
-    : "";
-  const n = g.projects?.length ?? 0;
-  const used = projects && n ? `${n} project${n === 1 ? "" : "s"}` : "";
-  return [from, used].filter(Boolean).join(" · ");
-}
-
-/** "16 failed · 7 projects", the failures in red; "No failures" when there were none. */
-function HookSub({ item, projects }: { item: Item; projects: boolean }) {
-  const failed = item.failed ?? 0;
-  const n = item.projects?.length ?? 0;
-  return (
-    <span>
-      {failed ? <span className="ftip-bad">{failed.toLocaleString()} failed</span> : "No failures"}
-      {projects && n ? ` · ${n} project${n === 1 ? "" : "s"}` : ""}
-    </span>
-  );
-}
-
 function UseList({ items, unit, total, projects, hooks = false }: {
   items: Item[];
   unit?: string;
@@ -219,12 +197,8 @@ function UseList({ items, unit, total, projects, hooks = false }: {
             ? <HookTip item={g} total={total} showProjects={projects} />
             : <FeatureTip item={g} unit={unit} total={total} showProjects={projects} />)}
         >
-          {/* Like Top sessions: the tool's color. Used with both tools: Claude Code's. */}
-          <Swatch color={toolColor(g.tool ?? "claude-code")} />
-          <span className="ui-row-text">
-            <span>{g.key}</span>
-            {hooks ? <HookSub item={g} projects={projects} /> : <span>{rowSub(g, projects) || "\u00a0"}</span>}
-          </span>
+          {/* One line: source, projects and failures are in the tooltip. */}
+          <span className="ui-row-text"><span>{g.key}</span></span>
           <b>{g.tokens.toLocaleString()}{hooks && <small> runs</small>}</b>
         </li>
       ))}
@@ -251,7 +225,6 @@ function UseCard({ card, projects }: { card: CardSpec; projects: boolean }) {
         items={pages.items.map((g) => ({
           key: g.key,
           value: g.tokens,
-          text: unit ? undefined : `${fmtTokens(g.tokens)} · ${fmtCost(g.cost ?? 0)}`,
           tip: card.plain ? undefined : <FeatureTip item={g} unit={unit} total={total} showProjects={projects} />,
         }))}
         total={total}

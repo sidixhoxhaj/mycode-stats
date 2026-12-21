@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import type { Dataset, LimitHook } from "./types";
 import { ALL, type Filters, applyFilters, fmtAgo, traySummary } from "./stats";
+import { weeklyPace } from "./insights";
 import { platform } from "./ui";
 import { Sidebar, VIEWS, type SidebarStatus, type ViewId } from "./components/Sidebar";
 import { ShellContext } from "./components/Screen";
@@ -89,15 +90,18 @@ export default function App() {
 
   // Keep the menu bar / tray menu up to date (all synced devices, local time).
   useEffect(() => {
-    if (data) api.setTraySummary(traySummary(data.records, data.limits ?? [], data.generated_at)).catch(() => {});
+    if (!data) return;
+    const p = weeklyPace(data.limits ?? [], data.records);
+    const pace = p && p.pace >= 90 ? p.title : null;
+    api.setTraySummary({ ...traySummary(data.records, data.limits ?? [], data.generated_at), pace }).catch(() => {});
   }, [data]);
+  // The tray popover's refresh button.
+  useEffect(() => api.onRefresh(() => load(true)), [load]);
 
   const go = (v: ViewId) => {
     setView(v);
     localStorage.setItem("view", v);
   };
-  // The tray menu's Settings item.
-  useEffect(() => api.onNavigate((v) => { if (VIEWS.some((x) => x.id === v)) go(v as ViewId); }), []);
 
   const toggleSidebar = useCallback(() => {
     setCollapsed((c) => {

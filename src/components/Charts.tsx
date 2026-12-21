@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Metric, Tool } from "../types";
-import { type DayPoint, type LimitGroup, type LimitRow, fmt, fmtAgo, fmtIn, fmtSpan, fmtWhen } from "../stats";
+import { type DayPoint, type HourHabit, type LimitGroup, type LimitRow, fmt, fmtTokens, fmtAgo, fmtIn, fmtWhen } from "../stats";
 import { Card, MeterTile } from "../ui";
 import { dateText } from "../locale";
 
@@ -73,77 +73,98 @@ function niceMax(v: number): number {
 }
 
 export const toolColor = (t: Tool) => (t === "claude-code" ? "var(--series-claude)" : "var(--series-codex)");
+/** Text that reads on toolColor(t). */
+export const toolTextColor = (t: Tool) => (t === "claude-code" ? "var(--series-claude-text)" : "var(--series-codex-text)");
 
 export { Legend } from "../ui";
 
 // ---- daily stacked bars ----
 
-export function DailyBars({ data, metric, showClaude, showCodex }: {
+/**
+ * Tokens per day as columns of squares, in the style of the Activity calendar: a column's height is the
+ * day's tokens, its colour the same light-to-dark scale. Hover shows the day's split by tool.
+ */
+export function DailySquares({ data, metric, showClaude, showCodex, mark, tipFor, legend = true, color: fixed, height = 220 }: {
   data: DayPoint[];
   metric: Metric;
   showClaude: boolean;
   showCodex: boolean;
+  /** A day to call out: its column stays bright while the others dim, a short label above it (Insights: the unusual day). */
+  mark?: { index: number; text: string };
+  /** Tooltip body for a day, in place of the split by tool. */
+  tipFor?: (d: DayPoint) => ReactNode;
+  legend?: boolean;
+  /** One colour for every column, in place of the light-to-dark scale. */
+  color?: string;
+  /** Chart height in pixels, axis and dates included. */
+  height?: number;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const tip = useTooltip();
   const [hover, setHover] = useState<number | null>(null);
-  const h = 220, top = 8, bottom = 24, left = 52, right = 8;
+  const h = height, top = mark ? 26 : 8, bottom = 24, left = 52, right = 8, gap = 2;
   const plotW = width - left - right;
   const plotH = h - top - bottom;
+  const base = top + plotH;
   const tot = (d: DayPoint) => (showClaude ? d.claude : 0) + (showCodex ? d.codex : 0);
   const max = niceMax(Math.max(0, ...data.map(tot)));
   const step = plotW / Math.max(1, data.length);
-  const bw = Math.max(1, Math.min(28, step - (data.length > 120 ? 1 : 3)));
-  const y = (v: number) => (v / max) * plotH;
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * max);
+  // Cells fill the day's column (only the calendar's 2px between days); 7 rows over the chart's height.
+  const ROWS = 7;
+  const cell = Math.max(1, step - gap);
+  const rows = ROWS;
+  const rowH = (plotH + gap) / rows;
+  const size = rowH - gap;
+  const gridH = rows * rowH - gap; // the cells' full height; the axis follows it
+  const ticks = [0, 0.5, 1].map((f) => f * max);
   const labelEvery = Math.ceil(data.length / Math.max(2, Math.floor(plotW / 64)));
-  const r = Math.min(4, bw / 2);
-
-  // Bar with rounded top only, anchored to the baseline.
-  const bar = (x: number, yTop: number, w: number, hh: number, rounded: boolean) => {
-    if (hh <= 0) return "";
-    const rr = rounded ? Math.min(r, hh) : 0;
-    return `M${x},${yTop + hh}V${yTop + rr}Q${x},${yTop} ${x + rr},${yTop}H${x + w - rr}Q${x + w},${yTop} ${x + w},${yTop + rr}V${yTop + hh}Z`;
-  };
 
   return (
     <div ref={ref} className="chart" onMouseLeave={() => { tip.hide(); setHover(null); }}>
-      <svg width={width} height={h} role="img" aria-label="Daily usage by tool">
+      <svg width={width} height={h} role="img" aria-label="Daily usage">
         {ticks.map((t) => (
-          <g key={t}>
-            <line x1={left} x2={width - right} y1={top + plotH - y(t)} y2={top + plotH - y(t)} className="grid" />
-            <text x={left - 8} y={top + plotH - y(t) + 4} className="axis" textAnchor="end">
-              {fmt(t, metric)}
-            </text>
-          </g>
+          <text key={t} x={left - 8} y={base - (t / max) * gridH + 4} className="axis" textAnchor="end">{fmt(t, metric)}</text>
         ))}
         {data.map((d, i) => {
-          const x = left + i * step + (step - bw) / 2;
-          const c = showClaude ? y(d.claude) : 0;
-          const o = showCodex ? y(d.codex) : 0;
-          const gap = c > 0 && o > 0 ? 2 : 0; // surface gap between stacked fills
-          const base = top + plotH;
+          const v = tot(d);
+          const n = v > 0 ? Math.max(1, Math.round((v / max) * rows)) : 0;
+          const x = left + i * step + gap / 2;
+          const color = fixed ?? seqColor(v, max);
           return (
             <g key={d.label}>
+              {Array.from({ length: rows }, (_, r) => (
+                <rect
+                  key={r}
+                  x={x}
+                  y={base - (r + 1) * rowH + gap}
+                  width={cell}
+                  height={size}
+                  rx={2}
+                  fill={r < n ? color : "var(--empty)"}
+                  opacity={r < n ? ((hover ?? mark?.index ?? i) === i ? 1 : 0.55) : 0.5}
+                  pointerEvents="none"
+                />
+              ))}
               <rect
                 x={left + i * step}
                 y={top}
                 width={step}
                 height={plotH}
-                fill={hover === i ? "var(--hover)" : "transparent"}
+                fill="transparent"
                 onMouseMove={(e) => {
                   setHover(i);
-                  tip.show(e,
+                  tip.show(e, tipFor ? tipFor(d) :
                     <>
                       <b>{dateText(new Date(d.day * 1000), { weekday: "short", month: "short", day: "numeric" })}</b>
                       {showClaude && <div><i style={{ background: "var(--series-claude)" }} />Claude Code <span>{fmt(d.claude, metric)}</span></div>}
                       {showCodex && <div><i style={{ background: "var(--series-codex)" }} />Codex <span>{fmt(d.codex, metric)}</span></div>}
-                      <div className="tot">Total <span>{fmt(tot(d), metric)}</span></div>
+                      <div className="tot">Total <span>{fmt(v, metric)}</span></div>
                     </>);
                 }}
               />
-              <path d={bar(x, base - c, bw, c, o === 0)} fill="var(--series-claude)" pointerEvents="none" />
-              <path d={bar(x, base - c - o - gap, bw, Math.max(0, o), true)} fill="var(--series-codex)" pointerEvents="none" />
+              {mark?.index === i && (
+                <text x={left + i * step + step / 2} y={base - gridH - 12} className="chart-mark" textAnchor="middle">{mark.text}</text>
+              )}
               {i % labelEvery === 0 && (
                 <text x={left + i * step + step / 2} y={h - 6} className="axis" textAnchor="middle">
                   {dateText(new Date(d.day * 1000), { month: "short", day: "numeric" })}
@@ -152,8 +173,8 @@ export function DailyBars({ data, metric, showClaude, showCodex }: {
             </g>
           );
         })}
-        <line x1={left} x2={width - right} y1={top + plotH} y2={top + plotH} className="baseline" />
       </svg>
+      {legend && <SeqLegend max={max} metric={metric} />}
       {tip.node}
     </div>
   );
@@ -170,13 +191,13 @@ export function seqColor(v: number, max: number): string {
   return SEQ[Math.min(SEQ.length - 1, Math.floor(t * SEQ.length))];
 }
 
-export function SeqLegend({ max, metric }: { max: number; metric: Metric }) {
+export function SeqLegend({ max, metric, maxText }: { max: number; metric: Metric; maxText?: string }) {
   return (
     <div className="seq-legend">
       <span>Less</span>
       <i style={{ background: "var(--empty)" }} />
       {SEQ.map((c) => <i key={c} style={{ background: c }} />)}
-      <span>More · max {fmt(max, metric)}</span>
+      <span>More · max {maxText ?? fmt(max, metric)}</span>
     </div>
   );
 }
@@ -187,9 +208,12 @@ const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 /** Every row of the year calendar is labelled, Monday first. */
 const CAL_DAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
 
-export function WeekHourHeatmap({ grid, metric }: { grid: number[][]; metric: Metric }) {
+/** How regularly you use each hour of the week (colour), with its typical and all-time tokens (tooltip). */
+export function WeekHourHeatmap({ habits }: { habits: { grid: HourHabit[][]; weeks: number } }) {
   const tip = useTooltip();
-  const max = Math.max(0, ...grid.flat());
+  const { grid, weeks } = habits;
+  const max = Math.max(0, ...grid.flat().map((c) => c.share));
+  const pct = (x: number) => (x > 0 && x < 0.01 ? "<1%" : `${Math.round(x * 100)}%`);
   return (
     <div className="heat" onMouseLeave={tip.hide}>
       <div className="heat-grid">
@@ -200,19 +224,26 @@ export function WeekHourHeatmap({ grid, metric }: { grid: number[][]; metric: Me
         {grid.map((row, d) => (
           <Row key={d}>
             <span className="axis day">{DAYS[d]}</span>
-            {row.map((v, h) => (
+            {row.map((c, h) => (
               <i
                 key={h}
-                style={{ background: seqColor(v, max) }}
+                style={{ background: seqColor(c.share, max) }}
                 onMouseMove={(e) =>
-                  tip.show(e, <><b>{DAYS[d]} {String(h).padStart(2, "0")}:00–{String(h + 1).padStart(2, "0")}:00</b><div>Total <span>{fmt(v, metric)}</span></div></>)
+                  tip.show(e, (
+                    <>
+                      <b>{DAYS[d]} {String(h).padStart(2, "0")}:00–{String(h + 1).padStart(2, "0")}:00</b>
+                      <div>Active <span>{pct(c.share)} of weeks</span></div>
+                      {c.active > 0 && <div>Usually <span>{fmtTokens(c.typical)}</span></div>}
+                      <div>All time <span>{fmtTokens(c.total)}</span></div>
+                    </>
+                  ))
                 }
               />
             ))}
           </Row>
         ))}
       </div>
-      <SeqLegend max={max} metric={metric} />
+      <SeqLegend max={max} metric="tokens" maxText={`${pct(max)} of ${weeks} week${weeks === 1 ? "" : "s"}`} />
       {tip.node}
     </div>
   );
@@ -287,16 +318,35 @@ export function Calendar({ values, year, metric }: { values: Map<string, number>
 // ---- weekly limit, one calendar year: one square per week, laid out like the day calendar ----
 
 /** Shade for a % of the weekly limit: linear, so the darkest squares are the weeks near the limit. */
-const pctColor = (p: number) => (p <= 0 ? "var(--empty)" : SEQ[Math.min(SEQ.length - 1, Math.floor((p / 100) * SEQ.length))]);
+/** Up to this many weeks (about 90 days) a column is wide enough to show its percentage. */
+const LABELED_WEEKS = 14;
+const pctStep = (p: number) => Math.min(SEQ.length - 1, Math.floor((p / 100) * SEQ.length));
+const pctColor = (p: number) => (p <= 0 ? "var(--empty)" : SEQ[pctStep(p)]);
+/** Text that reads on pctColor(p). */
+const pctText = (p: number) => (p <= 0 ? "var(--text-secondary)" : `var(--seq-text-${pctStep(p)})`);
 
-export function WeekCalendar({ rows, year, metric }: { rows: LimitRow[]; year: number; metric: Metric }) {
+/**
+ * Weekly limit, one square per week coloured by its peak use. Either a calendar `year` (Activity) or
+ * the weeks from `from` (unix seconds) to today, for a page's time range (Overview).
+ */
+export function WeekCalendar({ rows, year, from, metric }: { rows: LimitRow[]; year?: number; from?: number; metric: Metric }) {
   const tip = useTooltip();
   const now = Date.now();
-  const first = new Date(year, 0, 1);
-  const start = new Date(first);
-  start.setDate(start.getDate() - ((start.getDay() + 6) % 7)); // back to Monday, as in Calendar
+  const first = year !== undefined ? new Date(year, 0, 1) : new Date((from ?? now / 1000) * 1000);
+  const last = year !== undefined ? new Date(year, 11, 31) : new Date(now);
   const WEEK = 7 * 86400000;
-  const count = Math.ceil((new Date(year, 11, 31).getTime() - start.getTime() + 86400000) / WEEK);
+  // Columns follow the account's own weekly period: back from its latest reset in steps of 7 days,
+  // so each square is one real limit week. With no reading yet, plain Monday-to-Monday weeks.
+  const anchor = rows.length ? Math.max(...rows.map((r) => r.w.resets_at)) * 1000 : null;
+  let start: Date;
+  if (anchor !== null) {
+    start = new Date(anchor - Math.ceil((anchor - first.getTime()) / WEEK) * WEEK);
+  } else {
+    start = new Date(first);
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+  }
+  const count = Math.max(1, Math.ceil((last.getTime() - start.getTime() + 86400000) / WEEK));
   // A limit window goes in the column where most of it ran (its middle). A week the provider
   // reset early holds both parts; its square shows the higher one.
   const slots: LimitRow[][] = Array.from({ length: count }, () => []);
@@ -311,10 +361,13 @@ export function WeekCalendar({ rows, year, metric }: { rows: LimitRow[]; year: n
   const avg = read.length ? Math.round(read.reduce((a, p) => a + peakOf(p), 0) / read.length) : 0;
   const near = read.filter((p) => peakOf(p) >= NEAR_LIMIT).length;
   const day = (d: Date) => dateText(d, { weekday: "short", month: "short", day: "numeric" });
+  // A label at each month's first week; in a short range, also at the first column.
   const months: { col: number; label: string }[] = [];
-  for (let m = 0; m < 12; m++) {
-    const d = new Date(year, m, 1);
-    months.push({ col: Math.floor((d.getTime() - start.getTime()) / WEEK), label: dateText(d, { month: "short" }) });
+  for (let d = new Date(start.getFullYear(), start.getMonth(), 1); d <= last; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+    const col = Math.max(0, Math.floor((d.getTime() - start.getTime()) / WEEK));
+    if (d < first && year !== undefined) continue;
+    if (months.some((m) => m.col === col)) months[months.length - 1] = { col, label: dateText(d, { month: "short" }) };
+    else months.push({ col, label: dateText(d, { month: "short" }) });
   }
   const cols = { gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` };
   return (
@@ -325,10 +378,10 @@ export function WeekCalendar({ rows, year, metric }: { rows: LimitRow[]; year: n
           <div className="cal-months" style={cols}>
             {months.map((m) => <span key={m.label} className="axis" style={{ gridColumn: m.col + 1 }}>{m.label}</span>)}
           </div>
-          <div className="cal-grid week-grid" style={cols}>
+          <div className={`cal-grid week-grid${year === undefined ? " week-grid--range" : ""}`} style={cols}>
             {slots.map((parts, i) => {
               const from = new Date(start.getTime() + i * WEEK);
-              const to = new Date(from.getTime() + WEEK - 86400000);
+              const to = new Date(from.getTime() + WEEK);
               const upcoming = from.getTime() > now;
               const content = parts.length === 1 ? limitTip(parts[0], metric, "Week")
                 : parts.length > 1 ? (
@@ -346,8 +399,8 @@ export function WeekCalendar({ rows, year, metric }: { rows: LimitRow[]; year: n
                 ) : (
                   <>
                     <b>{upcoming ? "Upcoming week" : "Week"}</b>
-                    <div>Start <span>{day(from)}</span></div>
-                    <div>End <span>{day(to)}</span></div>
+                    <div>Start <span>{fmtWhen(from.getTime() / 1000)}</span></div>
+                    <div>End <span>{fmtWhen(to.getTime() / 1000)}</span></div>
                     {!upcoming && <div className="tot">No limit reading</div>}
                   </>
                 );
@@ -355,10 +408,13 @@ export function WeekCalendar({ rows, year, metric }: { rows: LimitRow[]; year: n
                 <i
                   key={i}
                   className={upcoming && !parts.length ? "upcoming" : undefined}
-                  style={upcoming && !parts.length ? undefined : { background: pctColor(peakOf(parts)) }}
+                  style={upcoming && !parts.length ? undefined : { background: pctColor(peakOf(parts)), color: pctText(peakOf(parts)) }}
                   aria-label={parts.length ? `${day(from)}: ${Math.round(peakOf(parts))}%` : undefined}
                   onMouseMove={(e) => tip.show(e, content)}
-                />
+                >
+                  {/* A short time range has few, wide columns: room for the percentage in the middle. */}
+                  {year === undefined && count <= LABELED_WEEKS && parts.length > 0 && <span>{Math.round(peakOf(parts))}%</span>}
+                </i>
               );
             })}
           </div>
@@ -367,8 +423,8 @@ export function WeekCalendar({ rows, year, metric }: { rows: LimitRow[]; year: n
       <div className="cal-foot">
         <span>
           {read.length
-            ? `${read.length} week${read.length === 1 ? "" : "s"} in ${year} · average ${avg}% · ${near} near the limit`
-            : `No limit readings in ${year}`}
+            ? `${read.length} week${read.length === 1 ? "" : "s"}${year !== undefined ? ` in ${year}` : ""} · average ${avg}% · ${near} near the limit`
+            : year !== undefined ? `No limit readings in ${year}` : "No limit readings in this range"}
         </span>
         <div className="seq-legend">
           <span>0%</span>
@@ -399,16 +455,41 @@ function pctLabel(share: number): string {
   return `${Math.round(share * 100)}%`;
 }
 
-/** Below this share the label goes after the bar, where it has room. */
-const LABEL_INSIDE = 0.12;
+/** Room a label needs inside a bar, in pixels: about 7 per character in the caption size, plus padding. */
+const labelRoom = (label: string) => 14 + 7 * label.length;
 
-function RankBar({ share, color }: { share: number; color: string }) {
+/** A bar at its true length, its label inside or just after it (the list decides, so every row matches). */
+function RankBar({ share, color, inside }: { share: number; color: string; inside: boolean }) {
   const label = pctLabel(share);
-  const inside = share >= LABEL_INSIDE;
   return (
     <div className="rank-track" aria-hidden="true">
       <i style={{ width: `${share * 100}%`, background: color }}>{inside && <span>{label}</span>}</i>
       {!inside && <span className="rank-pct">{label}</span>}
+    </div>
+  );
+}
+
+/**
+ * One share bar in the ranked-rows style (same height), with a text label: inside the fill when it fits,
+ * else at the right end of the track.
+ */
+export function ShareBar({ share, label, color = "var(--bar)", textColor = "var(--bar-text)" }: { share: number; label: string; color?: string; textColor?: string }) {
+  const track = useRef<HTMLDivElement>(null);
+  const [w, setW] = useState(0);
+  useLayoutEffect(() => {
+    const el = track.current;
+    if (!el) return;
+    const measure = () => setW(el.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const inside = w > 0 && share * w >= labelRoom(label);
+  return (
+    <div className="rank-track" ref={track} role="img" aria-label={label}>
+      <i style={{ width: `${Math.min(1, Math.max(0, share)) * 100}%`, background: color }}>{inside && <span style={{ color: textColor }}>{label}</span>}</i>
+      {!inside && <span className="rank-pct share-pct">{label}</span>}
     </div>
   );
 }
@@ -422,17 +503,33 @@ export function RankRows({ items, total, metric, color = "var(--bar)", wideTip =
   wideTip?: boolean;
 }) {
   const tip = useTooltip(wideTip);
+  // Track width on screen, so the list can tell whether every label fits inside its bar.
+  const list = useRef<HTMLUListElement>(null);
+  const [trackW, setTrackW] = useState(0);
+  useLayoutEffect(() => {
+    const track = list.current?.querySelector<HTMLElement>(".rank-track");
+    if (!track) return;
+    const measure = () => setTrackW(track.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(track);
+    return () => ro.disconnect();
+  }, [items.length]);
   if (!items.length) return <p className="ui-empty">Nothing in this range</p>;
   const show = (v: number) => (metric === "count" ? v.toLocaleString() : fmt(v, metric));
+  const shareOf = (it: RankItem) => (total ? it.value / total : 0);
+  // All inside or all after: one row that can't fit moves every label out, so rows never mix.
+  const inside = trackW > 0 && items.every((it) => shareOf(it) * trackW >= labelRoom(pctLabel(shareOf(it))));
   return (
-    <ul className="rank" onMouseLeave={tip.hide}>
+    <ul className="rank" ref={list} onMouseLeave={tip.hide}>
       {items.map((it) => (
         <li
           key={it.key}
           onMouseMove={(e) => tip.show(e, it.tip ?? <><b>{it.key}</b><div>Total <span>{it.text ?? show(it.value)}</span></div><div>Share <span>{total ? Math.round((it.value / total) * 100) : 0}%</span></div></>)}
         >
-          <div className="rank-top"><span>{it.key}</span><span>{it.text ?? show(it.value)}</span></div>
-          <RankBar share={total ? it.value / total : 0} color={color} />
+          <span className="rank-name">{it.key}</span>
+          <RankBar share={shareOf(it)} color={color} inside={inside} />
+          <span className="rank-value">{it.text ?? show(it.value)}</span>
         </li>
       ))}
       {tip.node}
@@ -479,53 +576,10 @@ function LimitMeter({ label, row, metric, tip, color }: {
 
 const NEAR_LIMIT = 80;
 
-/** Peak use of each past week, oldest first, with the 80% "near the limit" line. */
-export function WeekBars({ rows, metric, color }: { rows: LimitRow[]; metric: Metric; color: string }) {
-  const tip = useTooltip();
-  const [hover, setHover] = useState<number | null>(null);
-  const weeks = [...rows].reverse();
-  if (!weeks.length) return <p className="ui-empty">No finished weeks yet</p>;
-  const avg = Math.round(weeks.reduce((a, r) => a + r.w.used_percent, 0) / weeks.length);
-  const near = weeks.filter((r) => r.w.used_percent >= NEAR_LIMIT).length;
-  const span = (r: LimitRow) => fmtSpan(r.start, r.w.resets_at, "week");
-  return (
-    <div className="weeks">
-      <div className="weeks-head">
-        <h3>Past weeks</h3>
-        <span role="status">
-          {hover !== null
-            ? `${span(weeks[hover])} · ${Math.round(weeks[hover].w.used_percent)}%${weeks[hover].w.used_percent >= NEAR_LIMIT ? " · near limit" : ""}`
-            : `${weeks.length} week${weeks.length === 1 ? "" : "s"} · average ${avg}% · ${near} near the limit`}
-        </span>
-      </div>
-      <div className="weeks-chart">
-        <div className="weeks-y" aria-hidden="true"><span>100%</span><span>50%</span><span>0</span></div>
-        <div className="weeks-plot" onMouseLeave={() => { setHover(null); tip.hide(); }}>
-          <div className="weeks-line" style={{ bottom: `${NEAR_LIMIT}%` }} aria-hidden="true"><span>Near limit {NEAR_LIMIT}%</span></div>
-          {weeks.map((r, i) => (
-            <div
-              key={r.w.resets_at}
-              className="weeks-col"
-              style={{ opacity: hover === null || hover === i ? 1 : 0.4 }}
-              aria-label={`${span(r)}: ${Math.round(r.w.used_percent)}%`}
-              onMouseMove={(e) => { setHover(i); tip.show(e, limitTip(r, metric, "Week")); }}
-            >
-              <i style={{ height: `${Math.min(100, r.w.used_percent)}%`, background: color }} />
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="weeks-x" aria-hidden="true">
-        <span>{dateText(new Date(weeks[0].start * 1000), { month: "short", day: "numeric" })}</span>
-        <span>Last week</span>
-      </div>
-      {tip.node}
-    </div>
-  );
-}
 
 /** One card per tool and account: the running 5-hour and weekly windows, then past weeks. */
-export function PlanLimits({ groups, metric, extra }: { groups: LimitGroup[]; metric: Metric; extra?: ReactNode }) {
+/** `from`: start of the page's time range, in unix seconds; the weekly squares cover it. */
+export function PlanLimits({ groups, metric, from, extra }: { groups: LimitGroup[]; metric: Metric; from: number; extra?: ReactNode }) {
   const tip = useTooltip();
   return (
     <>
@@ -533,7 +587,6 @@ export function PlanLimits({ groups, metric, extra }: { groups: LimitGroup[]; me
         const seen = Math.max(g.session?.w.seen_at ?? 0, g.week?.w.seen_at ?? 0);
         return (
           <Card
-            plain
             key={`${g.tool}|${g.account}`}
             title="Plan limits"
             sub={`${g.tool === "claude-code" ? "Claude Code" : "Codex"} · ${g.account}`}
@@ -544,7 +597,10 @@ export function PlanLimits({ groups, metric, extra }: { groups: LimitGroup[]; me
               <LimitMeter label="5-hour session" row={g.session} metric={metric} tip={tip} color={toolColor(g.tool)} />
               <LimitMeter label="This week" row={g.week} metric={metric} tip={tip} color={toolColor(g.tool)} />
             </div>
-            <WeekBars rows={g.pastWeeks} metric={metric} color={toolColor(g.tool)} />
+            <div className="limit-weeks">
+              <h3>Weekly limit</h3>
+              <WeekCalendar rows={g.week ? [g.week, ...g.pastWeeks] : g.pastWeeks} from={from} metric={metric} />
+            </div>
           </Card>
         );
       })}

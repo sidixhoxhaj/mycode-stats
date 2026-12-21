@@ -1878,7 +1878,7 @@ dependencies = [
 
 [[package]]
 name = "mycode-core"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "base64 0.22.1",
  "dirs 7.0.0",
@@ -1893,7 +1893,7 @@ dependencies = [
 
 [[package]]
 name = "mycode-stats"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "mycode-core",
  "objc2",

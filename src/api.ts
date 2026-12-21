@@ -125,9 +125,9 @@ export const api = {
   async setAutostart(on: boolean): Promise<void> {
     if (inTauri) await call("set_autostart", { on });
   },
-  /** Runs `fn` when the tray menu asks to show a view. Returns a function that stops listening. */
-  onNavigate(fn: (view: string) => void): () => void {
-    return on<string>("navigate", fn);
+  /** Runs `fn` when the tray popover asks for fresh numbers. Returns a function that stops listening. */
+  onRefresh(fn: () => void): () => void {
+    return on<null>("refresh", fn);
   },
   // ---- the menu bar / tray popover (its own window, labelled "tray") ----
   async getTraySummary(): Promise<TraySummary | null> {
@@ -139,7 +139,7 @@ export const api = {
   onTrayOpened(fn: () => void): () => void {
     return on<null>("tray-opened", fn);
   },
-  async trayAction(action: "open" | "settings" | "quit" | "hide"): Promise<void> {
+  async trayAction(action: "open" | "hide" | "refresh"): Promise<void> {
     if (inTauri) await call("tray_action", { action });
   },
   async trayResize(height: number): Promise<void> {

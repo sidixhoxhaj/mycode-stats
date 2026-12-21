@@ -118,6 +118,7 @@ html.mac .shell.collapsed .page-head { padding-left: max(86px, calc((100% - var(
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .grid-2-1 { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.grid-1-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 16px; }
 .card-foot { margin-top: 12px; display: flex; justify-content: flex-start; }
 .card-foot .ui-btn--plain { padding: 0; } /* lines up with the rows above */
 /* ---- charts ---- */
@@ -125,6 +126,7 @@ html.mac .shell.collapsed .page-head { padding-left: max(86px, calc((100% - var(
 .chart svg { display: block; }
 .grid { stroke: var(--grid); stroke-width: 1; }
 .baseline { stroke: var(--baseline); stroke-width: 1; }
+.chart-mark { fill: var(--text-primary); font-size: var(--text-caption); font-weight: 600; }
 .axis { fill: var(--text-secondary); color: var(--text-secondary); font-size: var(--text-caption); font-variant-numeric: tabular-nums; }
 
 .tooltip {
@@ -159,17 +161,18 @@ html.mac .shell.collapsed .page-head { padding-left: max(86px, calc((100% - var(
 
 .rank { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 2px; }
 /* Each row lights up under the pointer, like the Skills rows; padding is pulled back so bars stay aligned. */
-.rank > li { margin: 0 -8px; padding: 6px 8px; border-radius: var(--radius-row); transition: background-color 120ms ease; }
+.rank > li { margin: 0 -8px; padding: 2px 8px; border-radius: var(--radius-row); transition: background-color 120ms ease; }
 .rank > li:hover { background: var(--hover); }
 @media (prefers-reduced-motion: reduce) { .rank > li { transition: none; } }
-.rank-top { display: flex; justify-content: space-between; gap: 8px; }
-.rank-top span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rank-top span + span { font-variant-numeric: tabular-nums; color: var(--text-secondary); }
-.rank-track { display: flex; align-items: center; height: 18px; margin-top: 6px; border-radius: 6px; background: var(--track); overflow: hidden; }
+/* One line per row: name, bar, number. */
+.rank-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank-value { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.rank-track { display: flex; align-items: center; height: 16px; border-radius: 5px; background: var(--track); overflow: hidden; }
 .rank-track i { display: flex; align-items: center; justify-content: flex-end; flex: none; height: 100%; min-width: 3px; border-radius: inherit; font-style: normal; }
 .rank-track i span, .rank-pct { font-size: var(--text-caption); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; }
 .rank-track i span { padding: 0 7px; color: var(--bar-text); }
 .rank-pct { margin-left: 6px; color: var(--text-secondary); }
+.share-pct { margin-left: auto; padding: 0 7px; }
 
 /* ---- Activity ---- */
 .sessions-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -177,15 +180,15 @@ html.mac .shell.collapsed .page-head { padding-left: max(86px, calc((100% - var(
 .sessions-list > li > b { font-weight: 600; font-variant-numeric: tabular-nums; }
 /* Skills rows: the whole row lights up under the pointer; padding is pulled back so text stays aligned. */
 .use-list { gap: 2px; }
-.use-list > li { margin: 0 -8px; padding: 6px 8px; border-radius: var(--radius-row); transition: background-color 120ms ease; cursor: default; }
+.use-list > li { margin: 0 -8px; padding: 2px 8px; border-radius: var(--radius-row); transition: background-color 120ms ease; cursor: default; }
 .use-list > li:hover { background: var(--hover); }
 /* One row height for lists and bars, and room for a full page of 5 rows, so cards side by side line up
    and a short last page keeps its size instead of stretching. */
-:root { --rank-row: 54px; --rank-gap: 2px; --rank-page: 5; }
+:root { --rank-row: 34px; --rank-gap: 2px; --rank-page: 5; }
+/* Lists and bars: one line per row, one height, room for a full page of rows. */
 .use-list, .rank { gap: var(--rank-gap); min-height: calc(var(--rank-page) * var(--rank-row) + (var(--rank-page) - 1) * var(--rank-gap)); }
 .use-list > li { box-sizing: border-box; height: var(--rank-row); }
-.rank > li { box-sizing: border-box; height: var(--rank-row); display: flex; flex-direction: column; justify-content: center; }
-.rank-track { margin-top: 5px; }
+.rank > li { box-sizing: border-box; height: var(--rank-row); display: grid; grid-template-columns: minmax(0, 32%) minmax(0, 1fr) 5em; align-items: center; gap: 12px; }
 @media (prefers-reduced-motion: reduce) { .use-list > li { transition: none; } }
 
 /* ---- Projects ---- */
@@ -211,18 +214,57 @@ html.mac .shell.collapsed .page-head { padding-left: max(86px, calc((100% - var(
 .split i { display: block; height: 100%; }
 .split--big { height: 10px; border-radius: 5px; margin: 10px 0 8px; }
 
-.detail-total .tile-value b { font-size: 44px; font-weight: 700; letter-spacing: -0.03em; }
-.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.4fr); gap: 16px; }
+/* The total and one figure per tool, all in the Overview's big-figure style. */
+.detail-total { gap: 6px; }
+.detail-total > b { margin: 4px 0 6px; }
+.detail-tools { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 16px; }
+/* One tool: a single card, 1/3 + 2/3 like the two-card layout. Left: label, tool, account. Right: the total. */
+.detail-single { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 32px; }
+.detail-single-who { display: flex; flex-direction: column; justify-content: space-between; gap: 12px; min-width: 0; }
+.detail-single-who > .detail-tool-name { font-size: var(--text-small); font-weight: 500; color: var(--text-secondary); }
+.detail-single .detail-total { display: flex; flex-direction: column; justify-content: center; gap: 6px; min-width: 0; }
+.detail-single .detail-total > b { font-size: 44px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; font-variant-numeric: tabular-nums; margin-bottom: 4px; }
+.detail-single .detail-total > em { font-style: normal; font-size: var(--text-small); color: var(--text-secondary); }
+.detail-tool-tag { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px 2px 3px; border-radius: 999px; background: var(--surface-2); color: var(--text-primary); }
+.detail-who-account { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-small); color: var(--text-secondary); }
+.detail-who-account span:first-child { color: var(--text-primary); font-weight: 500; }
+.detail-single .detail-total--inline { flex-direction: row; align-items: center; gap: 20px; }
+.detail-single .detail-total--inline > b { margin: 0; flex: none; }
+.detail-single .detail-total--inline > div { flex: 1; min-width: 0; }
+/* Both tools: label on the left, the number top right, the bar under them. */
+.detail-compact { gap: 14px; }
+.detail-compact-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.detail-compact-head > span { font-size: var(--text-small); font-weight: 500; color: var(--text-secondary); }
+.detail-compact-head > b { font-size: 44px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+@media (max-width: 820px) { .detail-single { grid-template-columns: minmax(0, 1fr); } }
+.detail-tool-name { display: inline-flex; align-items: center; gap: 8px; }
+.detail-tool-name .ui-tile { width: 16px; height: 16px; }
+@media (max-width: 640px) { .detail-tools { grid-auto-flow: row; } }
+.facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .facts .ui-stat > b { font-size: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kv { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--sep); }
 .kv:last-child { border-bottom: none; }
 .kv span + span { font-variant-numeric: tabular-nums; color: var(--text-secondary); }
 
 /* ---- Settings ---- */
-/* Like System Settings: a list of sections on the left (the same items as the app sidebar), one
-   section's grouped rows on the right, as wide as the other pages. */
-.settings { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; align-items: start; }
-.set-nav { position: sticky; top: 76px; display: flex; flex-direction: column; }
+/* A row of sections with icons across the top, the chosen one filled; that section's grouped rows
+   below, as wide as the other pages. */
+.settings { width: 100%; display: flex; flex-direction: column; gap: 24px; }
+.set-menu { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 12px; border-bottom: 1px solid var(--sep); }
+.set-menu button {
+  display: inline-flex; align-items: center; gap: 8px; flex: none; padding: 6px 12px;
+  border: 0; border-radius: var(--radius-control); background: none; color: var(--text-secondary);
+  font: inherit; font-weight: 500; cursor: pointer;
+}
+.set-menu button > span { display: inline-flex; }
+.set-menu button > span svg { width: 16px; height: 16px; }
+.set-menu button:hover { background: var(--hover); color: var(--text-primary); }
+.set-menu button[aria-current="page"] { background: var(--nav-on-bg); color: var(--nav-on-text); }
+/* Two groups side by side; one column when the window is narrow. */
+.set-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
+.set-cols--wide { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.set-col { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+@media (max-width: 820px) { .set-cols { grid-template-columns: minmax(0, 1fr); } }
 
 .set-pane { display: flex; flex-direction: column; gap: 24px; min-width: 0; animation: set-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 @keyframes set-in { from { opacity: 0.35; transform: translateY(3px); } }
@@ -281,13 +323,13 @@ html.mac .shell.collapsed .page-head { padding-left: max(86px, calc((100% - var(
 .privacy-row:first-child { border-top: 0; }
 .settings .ui-card > .ui-hint { margin: 4px 0 12px; padding: 0; }
 .privacy-row { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--sep); }
-.privacy-row:last-child { padding-bottom: 2px; }
+.privacy-row:last-child { padding-bottom: 12px; }
 .privacy-icon { width: 32px; height: 32px; flex: none; border-radius: 50%; display: grid; place-items: center; }
 .privacy-icon.out { background: var(--tint-blue-bg); color: var(--tint-blue); }
 .privacy-icon.stays { background: var(--tint-green-bg); color: var(--tint-green); }
 .privacy-row > div { flex: 1; min-width: 0; }
 .privacy-row h3 { margin: 7px 0 4px; font-size: var(--text-body); font-weight: 500; line-height: 18px; }
-.privacy-row ul { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 16px; font-size: var(--text-caption); line-height: 1.4; color: var(--text-secondary); }
+.privacy-row ul { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; font-size: var(--text-caption); line-height: 1.4; color: var(--text-secondary); }
 
 .danger-zone { background: var(--bad-zone-bg); box-shadow: inset 0 0 0 1px var(--bad-zone-edge); }
 .danger-zone .set-row { min-height: 0; }
@@ -298,7 +340,7 @@ html.mac .shell.collapsed .page-head { padding-left: max(86px, calc((100% - var(
 .push-left { margin-right: auto; }
 
 @media (max-width: 1100px) {
-  .grid-2-1, .grid-3, .grid-2 { grid-template-columns: minmax(0, 1fr); }
+  .grid-2-1, .grid-1-2, .grid-3, .grid-2 { grid-template-columns: minmax(0, 1fr); }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -420,30 +462,40 @@ html.mac .sidebar { background: transparent; border-right-color: var(--sep); }
 
 /* ---- menu bar / tray popover (its own small window) ---- */
 html.tray-window, html.tray-window body, html.tray-window #root { height: auto; min-height: 0; background: transparent; overflow: hidden; }
-.tray { display: flex; flex-direction: column; padding: 14px 16px 8px; background: var(--glass-strong); color: var(--text-primary); }
+.tray { display: flex; flex-direction: column; padding: 14px 16px 10px; background: var(--glass-strong); color: var(--text-primary); }
 html[data-platform="macos"].native .tray { background: transparent; } /* the window's own blur shows through */
 html[data-platform="windows"] .tray { background: var(--surface-1); border-radius: 8px; box-shadow: inset 0 0 0 1px var(--border); }
 .tray-head { display: flex; align-items: flex-start; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--sep); }
 .tray-head .ui-row-text > span:first-child { font-weight: 600; }
 .tray-head .ui-row-text > span + span { font-size: var(--text-body); }
 .tray-head > b { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; margin-top: 8px; }
-.tray-accounts { display: flex; flex-direction: column; padding: 10px 0 6px; border-bottom: 1px solid var(--sep); }
+/* Refresh, after today's total. */
+/* Same look as the sidebar's refresh button. */
+.tray-refresh { display: grid; place-items: center; width: 28px; height: 28px; margin-top: 4px; flex: none; padding: 0; border: none; border-radius: 50%; background: var(--control); color: var(--text-primary); }
+.tray-refresh:hover:not(:disabled) { background: var(--hover); }
+html[data-platform="windows"] .tray-refresh { border-radius: 6px; background: var(--surface-1); box-shadow: var(--shadow-raised); }
+.tray-refresh > span { display: grid; }
+.tray-refresh .icon { width: 18px; height: 18px; }
+/* Weekly-limit warning under the header. */
+.tray-pace { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 0; border-bottom: 1px solid var(--sep); font-size: var(--text-small); color: var(--text-primary); }
+.tray-pace .icon { margin-top: 1px; color: var(--warn); }
+.tray-accounts { display: flex; flex-direction: column; padding: 10px 0 2px; }
 .tray-section-head { display: flex; justify-content: space-between; margin-bottom: 4px; }
 .tray-section-head b { font-weight: 600; }
 .tray-section-head span { color: var(--text-secondary); }
 .tray-account { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .tray-account .ui-tile { width: 26px; height: 26px; font-size: 12px; }
 .tray-account .ui-row-text > span + span { font-size: var(--text-caption); }
-.tray-today { font-size: var(--text-small); font-weight: 600; font-variant-numeric: tabular-nums; }
-.tray-meter { position: relative; width: 40px; height: 18px; margin-right: 4px; flex: none; border-radius: 5px; background: var(--track); display: grid; place-items: center; }
-.tray-meter::after { content: ""; position: absolute; right: -4px; top: 6px; width: 2px; height: 6px; border-radius: 1px; background: var(--baseline); }
-.tray-meter i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px 2px 2px 5px; background: var(--text-primary); opacity: 0.75; }
-html[data-platform="windows"] .tray-meter i { background: var(--sys-accent); opacity: 1; }
-.tray-meter b { position: relative; font-size: var(--text-caption); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-primary); mix-blend-mode: normal; }
-.tray-actions { display: flex; flex-direction: column; padding-top: 6px; }
-.tray-actions button { height: 30px; margin: 0 -8px; padding: 0 8px; border: none; border-radius: 6px; background: none; color: var(--text-primary); font: inherit; text-align: left; }
-.tray-actions button:hover { background: var(--sys-accent); color: #ffffff; }
-html[data-platform="windows"] .tray-actions button:hover { background: var(--hover); color: var(--text-primary); }
+/* No limit reading: an empty bar with "No data" in its middle. */
+.tray-nodata { justify-content: center; }
+.tray-nodata > span { font-size: var(--text-caption); font-weight: 600; line-height: 1; color: var(--text-secondary); }
+/* The 5-hour limit bar: same height as the card bars. */
+.tray-limit { flex: 0 0 46%; min-width: 0; }
+/* Open the app: "Open app ↗" right after the name. */
+.tray-title { display: inline-flex; align-items: center; gap: 4px; }
+.tray-open { display: inline-flex; align-items: center; gap: 2px; height: 22px; margin-left: 4px; padding: 0 4px 0 6px; border: none; border-radius: 6px; background: none; color: var(--text-secondary); font: inherit; font-size: var(--text-caption); font-weight: 500; }
+.tray-open .icon { width: 14px; height: 14px; }
+.tray-open:hover { background: var(--hover); color: var(--text-primary); }
 
 /* ---- connect sync with a Supabase access token (ADR 0016) ---- */
 .sb-connect { display: flex; flex-direction: column; gap: 10px; }
@@ -544,24 +596,27 @@ html[data-platform="windows"] .tray-actions button:hover { background: var(--hov
 .ins-save { margin-right: auto; align-self: center; color: var(--good); font-weight: 600; }
 .ui-dialog:has(.ins-steps) { width: min(520px, calc(100vw - 32px)); }
 
-.ins-pace svg { display: block; width: 100%; height: 140px; overflow: visible; }
+/* Percent labels on the left, the chart, and the dates under it. */
+.ins-pace { margin-top: 8px; display: grid; grid-template-columns: 34px minmax(0, 1fr); column-gap: 8px; }
+.ins-pace-y { position: relative; }
+.ins-pace-y span { position: absolute; right: 0; transform: translateY(-50%); font-size: var(--text-caption); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.ins-pace-plot { position: relative; }
+.ins-pace-x { grid-column: 2; }
+/* Follows the pointer across the week. */
+.ins-guide { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid var(--baseline); pointer-events: none; }
+.ins-pace svg { display: block; width: 100%; height: 150px; overflow: visible; }
 .ins-used { fill: none; stroke: var(--bar); stroke-width: 2; }
 .ins-proj { stroke: var(--bar); stroke-width: 2; stroke-dasharray: 2 4; stroke-linecap: round; }
 .ins-proj--over { stroke: var(--warn); }
 .ins-limit { stroke: var(--text-tertiary); stroke-width: 1; stroke-dasharray: 6 4; }
-.ins-pace-legend { display: flex; gap: 14px; margin-top: 10px; font-size: var(--text-small); color: var(--text-secondary); }
-.ins-pace-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.ins-key { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--bar); }
-.ins-key--proj { border-top-style: dotted; }
-.ins-key--limit { border-top: 1px dashed var(--text-tertiary); }
+/* "Limit" at the left end of its line (the right end is where the pace line ends); a dot and the weekday where the pace line crosses it. */
+.ins-pace-x { position: relative; height: 16px; margin-top: 6px; }
+.ins-pace-x span { position: absolute; top: 0; transform: translateX(-50%); font-size: var(--text-caption); color: var(--text-secondary); white-space: nowrap; }
+.ins-limit-label { position: absolute; left: 0; transform: translateY(calc(-100% - 3px)); font-size: var(--text-caption); color: var(--text-secondary); }
+.ins-hit { position: absolute; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--surface-1); transform: translate(-50%, -50%); pointer-events: none; }
+.ins-hit-label { position: absolute; transform: translate(-50%, calc(-100% - 8px)); font-size: var(--text-caption); font-weight: 600; color: var(--text-primary); pointer-events: none; }
 
-.ins-days { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 4px; align-items: end; height: 140px; }
-.ins-day { position: relative; height: 100%; display: flex; align-items: flex-end; }
-.ins-day i { display: block; width: 100%; border-radius: 4px 4px 0 0; background: var(--seq-1); }
-.ins-day--peak i { background: var(--bar); }
-.ins-day:hover i { filter: brightness(0.92); }
-.ins-days + .weeks-x { padding-left: 0; }
-.ins-day-mark { position: absolute; left: 50%; top: -2px; transform: translateX(-50%); font-size: var(--text-caption); font-weight: 600; color: var(--text-primary); }
+
 
 @media (max-width: 900px) {
   .ins-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -605,15 +660,15 @@ html[data-platform="windows"] .tray-actions button:hover { background: var(--hov
 .ftip-tag.builtin { background: var(--surface-2); color: var(--text-secondary); }
 .ftip-tag.missing { background: var(--bad-bg); color: var(--bad); }
 
-/* Narrow window: the section list becomes a row of tabs above the section. */
-@media (max-width: 820px) {
-  .settings { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  .set-nav { position: static; flex-direction: row; overflow-x: auto; }
-  .set-nav .sb-item { width: auto; flex: none; }
-}
-
 /* Weekly limit: the day calendar's columns, one row of taller squares. */
 .week-grid { grid-template-rows: 1fr; }
 .week-grid i { aspect-ratio: 1 / 2; }
+/* A time range (Overview): few weeks, so each square fills its column at a fixed height. */
+.week-grid--range i {
+  aspect-ratio: auto; height: 32px; display: grid; place-items: center; min-width: 0; overflow: hidden;
+  font-size: var(--text-caption); font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.limit-weeks { margin-top: 16px; }
+.limit-weeks > h3 { margin: 0 0 8px; font-size: var(--text-body); font-weight: 600; }
 /* Days and weeks still to come: the empty colour, fainter, so the year keeps its full shape. */
 .cal-grid i.upcoming { background: var(--empty); opacity: 0.45; }

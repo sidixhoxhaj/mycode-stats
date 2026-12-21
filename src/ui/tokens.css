@@ -81,10 +81,15 @@
   /* data: Claude Code dark, Codex light; sequential ramps are one hue */
   --series-claude: var(--blue-700);
   --series-codex: var(--blue-300);
+  /* Text on a series fill. */
+  --series-claude-text: #ffffff; --series-codex-text: #00224d;
   --bar: var(--blue-700);
   --bar-text: #ffffff;        /* label inside a bar: 5.4:1 on --bar */
   --seq-0: var(--blue-100); --seq-1: var(--blue-200); --seq-2: var(--blue-300); --seq-3: var(--blue-400);
   --seq-4: var(--blue-500); --seq-5: var(--blue-800); --seq-6: var(--blue-900);
+  /* Text on each --seq step: dark on the light steps, white on the dark ones. */
+  --seq-text-0: #00224d; --seq-text-1: #00224d; --seq-text-2: #00224d; --seq-text-3: #00224d;
+  --seq-text-4: #ffffff; --seq-text-5: #ffffff; --seq-text-6: #ffffff;
 
   /* status */
   --bad: #c62828;
@@ -146,10 +151,13 @@
     --accent-text: #00224d;
     --series-claude: var(--blue-400);
     --series-codex: var(--blue-200);
+    --series-claude-text: #00224d; --series-codex-text: #00224d;
     --bar: var(--blue-400);
     --bar-text: #00224d;      /* about 5:1 on --bar; white would be 3.3:1 */
     --seq-0: var(--blue-900); --seq-1: var(--blue-800); --seq-2: var(--blue-600); --seq-3: var(--blue-400);
     --seq-4: var(--blue-300); --seq-5: var(--blue-200); --seq-6: var(--blue-100);
+    --seq-text-0: #ffffff; --seq-text-1: #ffffff; --seq-text-2: #ffffff; --seq-text-3: #00224d;
+    --seq-text-4: #00224d; --seq-text-5: #00224d; --seq-text-6: #00224d;
     --bad: #ff8a80;
     --bad-bg: #3a1d1d;
     --bad-fill: #d93a2e;

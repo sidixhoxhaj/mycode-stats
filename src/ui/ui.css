@@ -66,6 +66,8 @@ html[data-platform="windows"] .ui-switch::before { box-shadow: none; }
 }
 .ui-tile--claude-code { background: var(--tile-claude); }
 .ui-tile--codex { background: var(--tile-codex); }
+/* The logo: a mask filled with the tile's text colour, sized to the tile. */
+.ui-tile > i { width: 58%; height: 58%; background: currentColor; mask: center / contain no-repeat; -webkit-mask: center / contain no-repeat; }
 
 .ui-select {
   position: relative; display: inline-flex; align-items: center; flex: none; height: var(--control-h);

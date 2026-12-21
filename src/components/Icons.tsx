@@ -6,6 +6,20 @@ const Svg = ({ children }: { children: React.ReactNode }) => (
   </svg>
 );
 
+export const WarningIcon = () => (
+  <Svg>
+    <path d="M10 3.2 2.6 16h14.8z" />
+    <path d="M10 8.2v3.6M10 14h.01" />
+  </Svg>
+);
+
+export const OpenIcon = () => (
+  <Svg>
+    <path d="M7 13 14 6" />
+    <path d="M8 6h6v6" />
+  </Svg>
+);
+
 export const RefreshIcon = () => (
   <Svg>
     <path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9" />
