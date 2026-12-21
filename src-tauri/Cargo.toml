@@ -1,6 +1,6 @@
 [package]
 name = "mycode-stats"
-version = "1.0.2"
+version = "1.0.3"
 description = "Usage and token cost dashboard for Claude Code and Codex"
 edition = "2021"
 license = "MIT"

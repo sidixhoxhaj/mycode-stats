@@ -1,6 +1,6 @@
 [package]
 name = "mycode-core"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2021"
 description = "Parses Claude Code and Codex logs into usage and cost stats"
 license = "MIT"
