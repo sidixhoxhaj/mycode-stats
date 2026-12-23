@@ -3708,7 +3708,7 @@ dependencies = [
 
 [[package]]
 name = "tokenusage"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "objc2",
  "serde",
@@ -3724,7 +3724,7 @@ dependencies = [
 
 [[package]]
 name = "tokenusage-core"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "base64 0.22.1",
  "dirs 7.0.0",
