@@ -124,7 +124,7 @@ export function SettingsView({ data, updates, version, onSaved, onSyncNow, loadi
         </nav>
         <div className="set-pane" key={section}>
           <header className="set-head">
-            <h2>{current.label}</h2>
+            <h2 className="sr-only">{current.label}</h2>
             <p>{current.about}</p>
           </header>
           {error && <div className="banner bad" role="alert">{error}</div>}

@@ -1,7 +1,7 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { Metric, Tool } from "../types";
-import { type DayPoint, type HourHabit, type LimitGroup, type LimitRow, fmt, fmtTokens, fmtAgo, fmtIn, fmtWhen } from "../stats";
-import { Card, FitSquares, MeterTile, Squares, pressable } from "../ui";
+import { type DayPoint, type HourHabit, type LimitGroup, type LimitRow, fmt, fmtTokens, fmtAgo, fmtIn, fmtWhen, toolName } from "../stats";
+import { Card, FitSquares, Squares, ToolTile, pressable } from "../ui";
 import { dateText, hourLabel, hourText, weekdayNames } from "../locale";
 
 // ---- shared hover tooltip ----
@@ -51,6 +51,38 @@ export function useTooltip(wide = false) {
   const hide = () => setTip(null);
   const node = tip ? <TooltipBox x={tip.x} y={tip.y} wide={wide}>{tip.content}</TooltipBox> : null;
   return { show, hide, node };
+}
+
+/**
+ * Arrow keys for a chart made of cells: moves over them and shows each one's tooltip, as the pointer does.
+ * `side` and `down` say how many cells one step to the right and one step down are.
+ */
+export function cellKeys(label: string, side: number, down: number, hide: () => void) {
+  const cells = (el: Element) => [...el.querySelectorAll("[data-cell]")];
+  const clear = (el: Element) => { el.querySelector("[data-on]")?.removeAttribute("data-on"); hide(); };
+  return {
+    tabIndex: 0,
+    role: "group",
+    "aria-label": `${label}. Use the arrow keys to read the values.`,
+    onBlur: (e: FocusEvent<Element>) => clear(e.currentTarget),
+    onKeyDown: (e: KeyboardEvent<Element>) => {
+      const steps: Record<string, number> = { ArrowRight: side, ArrowLeft: -side, ArrowDown: down, ArrowUp: -down };
+      const step = steps[e.key];
+      const el = e.currentTarget;
+      if (e.key === "Escape") return clear(el);
+      if (!step) return;
+      e.preventDefault();
+      const all = cells(el);
+      const at = all.findIndex((c) => c.hasAttribute("data-on"));
+      // The first key press starts at the newest cell.
+      const next = at < 0 ? all.length - 1 : at + step;
+      if (next < 0 || next >= all.length) return;
+      all[at]?.removeAttribute("data-on");
+      all[next].setAttribute("data-on", "");
+      const r = all[next].getBoundingClientRect();
+      all[next].dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: r.right, clientY: r.top + r.height / 2 }));
+    },
+  };
 }
 
 function useWidth<T extends HTMLElement>() {
@@ -119,7 +151,7 @@ export function DailySquares({ data, metric, showClaude, showCodex, mark, tipFor
 
   return (
     <div ref={ref} className="chart" onMouseLeave={() => { tip.hide(); setHover(null); }}>
-      <svg width={width} height={h} role="img" aria-label="Daily usage">
+      <svg width={width} height={h} {...cellKeys("Tokens per day", 1, 1, () => { tip.hide(); setHover(null); })}>
         {ticks.map((t) => (
           <text key={t} x={left - 8} y={base - (t / max) * gridH + 4} className="axis" textAnchor="end">{fmt(t, metric)}</text>
         ))}
@@ -144,6 +176,7 @@ export function DailySquares({ data, metric, showClaude, showCodex, mark, tipFor
                 />
               ))}
               <rect
+                data-cell
                 x={left + i * step}
                 y={top}
                 width={step}
@@ -214,7 +247,7 @@ export function WeekHourHeatmap({ habits }: { habits: { grid: HourHabit[][]; wee
   const pct = (x: number) => (x > 0 && x < 0.01 ? "<1%" : `${Math.round(x * 100)}%`);
   return (
     <div className="heat" onMouseLeave={tip.hide}>
-      <div className="heat-grid">
+      <div className="heat-grid" {...cellKeys("How often you work at each hour of the week", 1, 24, tip.hide)}>
         <span />
         {Array.from({ length: 24 }, (_, h) => (
           <span key={h} className="axis hour"><span>{hourLabel(h)}</span></span>
@@ -225,6 +258,7 @@ export function WeekHourHeatmap({ habits }: { habits: { grid: HourHabit[][]; wee
             {row.map((c, h) => (
               <i
                 key={h}
+                data-cell
                 style={{ background: seqColor(c.share, max) }}
                 onMouseMove={(e) =>
                   tip.show(e, (
@@ -269,6 +303,7 @@ export function Calendar({ values, year, metric }: { values: Map<string, number>
   const shown = cells.filter((c) => c.inYear);
   const max = Math.max(0, ...shown.map((c) => c.v));
   const total = shown.reduce((a, c) => a + c.v, 0);
+  const best = shown.find((c) => c.v === max);
   const weeks = Math.ceil(cells.length / 7);
   const months: { col: number; label: string }[] = [];
   for (let m = 0; m < 12; m++) {
@@ -285,10 +320,11 @@ export function Calendar({ values, year, metric }: { values: Map<string, number>
               <span key={m.label} className="axis" style={{ gridColumn: m.col + 1 }}>{m.label}</span>
             ))}
           </div>
-          <div className="cal-grid" style={cols}>
+          <div className="cal-grid" style={cols} {...cellKeys(`Tokens per day in ${year}`, 7, 1, tip.hide)}>
             {cells.map((c) => (
               <i
                 key={c.key}
+                data-cell={c.inYear && c.date <= today ? "" : undefined}
                 className={c.inYear && c.date > today ? "upcoming" : undefined}
                 style={!c.inYear ? { background: "transparent" } : c.date > today ? undefined : { background: seqColor(c.v, max) }}
                 onMouseMove={c.inYear && c.date <= today ? (e) =>
@@ -302,7 +338,7 @@ export function Calendar({ values, year, metric }: { values: Map<string, number>
           </div>
       </div>
       <div className="cal-foot">
-        <span>{fmt(total, metric)} in {year}</span>
+        <span>{fmt(total, metric)} in {year}{best && best.v > 0 && ` · busiest ${dateText(best.date, { month: "short", day: "numeric" })}, ${fmt(best.v, metric)}`}</span>
         <SeqLegend max={max} metric={metric} />
       </div>
       {tip.node}
@@ -324,7 +360,14 @@ const pctText = (p: number) => (p <= 0 ? "var(--text-secondary)" : `var(--seq-te
  * Weekly limit, one square per week coloured by its peak use. Either a calendar `year` (Activity) or
  * the weeks from `from` (unix seconds) to today, for a page's time range (Overview).
  */
-export function WeekCalendar({ rows, year, from, metric }: { rows: LimitRow[]; year?: number; from?: number; metric: Metric }) {
+export function WeekCalendar({ rows, year, from, metric, strip = false }: {
+  rows: LimitRow[];
+  year?: number;
+  from?: number;
+  metric: Metric;
+  /** Only the squares and one line under them, for a narrow column (Overview). */
+  strip?: boolean;
+}) {
   const tip = useTooltip();
   const now = Date.now();
   const first = year !== undefined ? new Date(year, 0, 1) : new Date((from ?? now / 1000) * 1000);
@@ -365,13 +408,14 @@ export function WeekCalendar({ rows, year, from, metric }: { rows: LimitRow[]; y
     else months.push({ col, label: dateText(d, { month: "short" }) });
   }
   const cols = { gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` };
+  const labeled = year === undefined && count <= (strip ? 6 : LABELED_WEEKS);
   return (
     <div className="calendar" onMouseLeave={tip.hide}>
       <div className="cal-main">
-          <div className="cal-months" style={cols}>
+          {!strip && <div className="cal-months" style={cols}>
             {months.map((m) => <span key={m.label} className="axis" style={{ gridColumn: m.col + 1 }}>{m.label}</span>)}
-          </div>
-          <div className={`cal-grid week-grid${year === undefined ? " week-grid--range" : ""}`} style={cols}>
+          </div>}
+          <div className={`cal-grid week-grid${year === undefined ? " week-grid--range" : ""}`} style={cols} {...cellKeys("Weekly limit used", 1, 1, tip.hide)}>
             {slots.map((parts, i) => {
               const from = new Date(start.getTime() + i * WEEK);
               const to = new Date(from.getTime() + WEEK);
@@ -400,19 +444,20 @@ export function WeekCalendar({ rows, year, from, metric }: { rows: LimitRow[]; y
               return (
                 <i
                   key={i}
+                  data-cell={upcoming ? undefined : ""}
                   className={upcoming ? "upcoming" : undefined}
                   style={upcoming ? undefined : { background: pctColor(peakOf(parts)), color: pctText(peakOf(parts)) }}
                   aria-label={parts.length ? `${day(from)}: ${Math.round(peakOf(parts))}%` : undefined}
                   onMouseMove={upcoming ? tip.hide : (e) => tip.show(e, content)}
                 >
                   {/* A short time range has few, wide columns: room for the percentage in the middle. */}
-                  {year === undefined && count <= LABELED_WEEKS && parts.length > 0 && <span>{Math.round(peakOf(parts))}%</span>}
+                  {labeled && parts.length > 0 && <span>{Math.round(peakOf(parts))}%</span>}
                 </i>
               );
             })}
           </div>
       </div>
-      <div className="cal-foot">
+      {strip ? <em className="limit-sub">{read.length ? `Average ${avg}%${near ? ` · ${near} near the limit` : ""}` : "No readings yet"}</em> : <div className="cal-foot">
         <span>
           {read.length
             ? `${read.length} week${read.length === 1 ? "" : "s"}${year !== undefined ? ` in ${year}` : ""} · average ${avg}% · ${near} near the limit`
@@ -424,7 +469,7 @@ export function WeekCalendar({ rows, year, from, metric }: { rows: LimitRow[]; y
           {SEQ.map((c) => <i key={c} style={{ background: c }} />)}
           <span>100% of the limit</span>
         </div>
-      </div>
+      </div>}
       {tip.node}
     </div>
   );
@@ -553,57 +598,62 @@ function limitTip(r: LimitRow, metric: Metric, title: string) {
   );
 }
 
+/** One running window: its label and percentage, the squares, and when it resets. */
 function LimitMeter({ label, row, metric, tip }: {
   label: string;
   row: LimitRow | null;
   metric: Metric;
   tip: ReturnType<typeof useTooltip>;
 }) {
-  const pct = row ? row.w.used_percent : null;
+  const pct = row ? Math.round(row.w.used_percent) : null;
   return (
-    <MeterTile
-      label={label}
-      pct={pct}
-      color={pctColor(pct ?? 0)}
-      warn={(pct ?? 0) >= 90}
-      sub={row ? `Resets ${fmtWhen(row.w.resets_at)} · ${fmtIn(row.w.resets_at)}` : "No reading since the last reset"}
-      onMouseMove={row ? (e) => tip.show(e, limitTip(row, metric, label)) : undefined}
-      onMouseLeave={tip.hide}
-    />
+    <div className="limit-cell" onMouseMove={row ? (e) => tip.show(e, limitTip(row, metric, label)) : undefined} onMouseLeave={tip.hide}>
+      <div className="limit-top">
+        <h3>{label}</h3>
+        <b className={pct === null ? "none" : pct >= 90 ? "warn" : ""}>{pct === null ? "–" : `${pct}%`}</b>
+      </div>
+      <div role="meter" aria-label={label} aria-valuenow={pct ?? 0} aria-valuemin={0} aria-valuemax={100} aria-valuetext={pct === null ? "No reading" : undefined}>
+        <Squares value={pct ?? 0} color={pctColor(pct ?? 0)} />
+      </div>
+      <em className="limit-sub" title={row ? `Resets ${fmtWhen(row.w.resets_at)}` : undefined}>{row ? `Resets ${fmtIn(row.w.resets_at)}` : "No reading since the reset"}</em>
+    </div>
   );
 }
 
 const NEAR_LIMIT = 80;
 
-
-/** One card per tool and account: the running 5-hour and weekly windows, then past weeks. */
-/** `from`: start of the page's time range, in unix seconds; the weekly squares cover it. */
+/**
+ * Every account's limits in one card, a row each: the running 5-hour and weekly windows, then its weeks.
+ * `from`: start of the page's time range, in unix seconds; the weekly squares cover it.
+ */
 export function PlanLimits({ groups, metric, from, extra }: { groups: LimitGroup[]; metric: Metric; from: number; extra?: ReactNode }) {
   const tip = useTooltip();
   return (
-    <>
-      {groups.map((g, i) => {
-        const seen = Math.max(g.session?.w.seen_at ?? 0, g.week?.w.seen_at ?? 0);
-        return (
-          <Card
-            key={`${g.tool}|${g.account}`}
-            title="Plan limits"
-            sub={`${g.tool === "claude-code" ? "Claude Code" : "Codex"} · ${g.account}`}
-            actions={seen ? `Read ${fmtAgo(seen)}` : undefined}
-          >
-            {i === 0 && extra}
-            <div className="limit-meters">
+    <Card title="Plan limits" sub="How much of each account's limits is used">
+      {extra}
+      <ul className="limit-rows">
+        {groups.map((g) => {
+          const seen = Math.max(g.session?.w.seen_at ?? 0, g.week?.w.seen_at ?? 0);
+          return (
+            <li key={`${g.tool}|${g.account}`}>
+              <div className="limit-who">
+                <ToolTile tool={g.tool} />
+                <div>
+                  <b title={g.account}>{g.account || "Unknown account"}</b>
+                  <span>{toolName(g.tool)}{seen ? ` · read ${fmtAgo(seen)}` : ""}</span>
+                </div>
+              </div>
               <LimitMeter label="5-hour session" row={g.session} metric={metric} tip={tip} />
               <LimitMeter label="This week" row={g.week} metric={metric} tip={tip} />
-            </div>
-            <div className="limit-weeks">
-              <h3>Weekly limit</h3>
-              <WeekCalendar rows={g.week ? [g.week, ...g.pastWeeks] : g.pastWeeks} from={from} metric={metric} />
-            </div>
-          </Card>
-        );
-      })}
+              <div className="limit-cell limit-cell--weeks">
+                <div className="limit-top"><h3>Week by week</h3></div>
+                <WeekCalendar strip rows={g.week ? [g.week, ...g.pastWeeks] : g.pastWeeks} from={from} metric={metric} />
+              </div>
+            </li>
+          );
+        })}
+      </ul>
       {tip.node}
-    </>
+    </Card>
   );
 }

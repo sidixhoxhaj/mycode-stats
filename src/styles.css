@@ -59,8 +59,8 @@ html[data-platform="windows"] .sidebar { border-right: none; }
 }
 .sb-btn:hover { background: var(--hover); }
 .sb-btn .icon { width: 18px; height: 18px; }
-.sb-identity { display: flex; flex-direction: column; gap: 3px; padding: 8px 16px 32px; white-space: nowrap; }
-.sb-identity b { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
+.sb-identity { display: flex; flex-direction: column; gap: 2px; padding: 8px 16px 20px; white-space: nowrap; }
+.sb-identity b { font-size: 15px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
 .sb-identity span { display: flex; align-items: center; gap: 6px; font-size: var(--text-small); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; }
 .sb-identity .icon { width: 14px; height: 14px; }
 .sb-nav { display: flex; flex-direction: column; padding: 0 10px; }
@@ -110,7 +110,7 @@ html[data-platform="windows"] .sb-refresh { background: var(--surface-1); box-sh
 html.mac .shell.collapsed .page-head { padding-left: max(86px, calc((100% - var(--scrollbar) - var(--page-max)) / 2 + var(--page-pad-l))); } /* clear the window buttons */
 .page-title { flex: 1 1 0; display: flex; flex-direction: column; min-width: 150px; }
 .page-title h1 { margin: 0; font-size: var(--title-size); font-weight: var(--title-weight); letter-spacing: -0.01em; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.page-title span { font-size: var(--text-caption); color: var(--text-secondary); letter-spacing: 0.01em; }
+.page-title span { font-size: var(--text-small); color: var(--text-secondary); letter-spacing: 0.01em; }
 .page-controls { margin-left: auto; min-width: 0; display: flex; align-items: center; gap: 8px; }
 /* In a small window the menus give way before the title does. */
 .page-controls .ui-select { flex: 0 1 auto; min-width: 0; }
@@ -150,8 +150,8 @@ html.mac .shell.collapsed .page-head { padding-left: max(86px, calc((100% - var(
 .heat-grid { display: grid; grid-template-columns: 30px repeat(24, minmax(0, 1fr)); gap: 3px; }
 /* Low cells that only grow wider, so the card is as tall beside Accounts as alone in its row. */
 .heat-grid i { height: 18px; border-radius: 3px; }
-.heat-grid i:hover, .cal-grid i:hover { outline: 2px solid var(--text-primary); outline-offset: -1px; }
-.heat-grid .hour { font-size: 10px; text-align: left; white-space: nowrap; }
+.heat-grid i:is(:hover, [data-on]), .cal-grid i:is(:hover, [data-on]) { outline: 2px solid var(--text-primary); outline-offset: -1px; }
+.heat-grid .hour { font-size: var(--text-caption); text-align: left; white-space: nowrap; }
 /* Every third hour is labeled; all of them once the columns are wide enough. The first child is the corner. */
 .heat { container-type: inline-size; }
 .heat-grid .hour:not(:nth-child(3n + 2)) > span { visibility: hidden; }
@@ -167,7 +167,7 @@ html.mac .shell.collapsed .page-head { padding-left: max(86px, calc((100% - var(
 .seq-legend span:last-child { margin-right: 0; } /* ends at the card edge, like everything above it */
 
 .cal-months { display: grid; gap: 2px; height: 16px; }
-.cal-months span { font-size: 10px; white-space: nowrap; overflow: visible; }
+.cal-months span { font-size: var(--text-caption); white-space: nowrap; overflow: visible; }
 .cal-grid { display: grid; grid-template-rows: repeat(7, 1fr); grid-auto-flow: column; gap: 2px; }
 .cal-grid i { aspect-ratio: 1; border-radius: 2px; }
 .cal-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; font-size: var(--text-small); color: var(--text-secondary); }
@@ -226,7 +226,7 @@ html.mac .shell.collapsed .page-head { padding-left: max(86px, calc((100% - var(
 @media (prefers-reduced-motion: reduce) { .use-list > li, :is(.use-list, .rank) > li::before { transition: none; } }
 
 /* ---- Projects ---- */
-.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 100px; gap: 16px; }
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 112px; gap: 16px; }
 .tile {
   display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; min-width: 0; padding: 14px 16px;
   border: none; border-radius: var(--radius-card); background: var(--surface-1); box-shadow: var(--shadow-card); color: var(--text-primary); text-align: left;
@@ -236,9 +236,11 @@ html.mac .shell.collapsed .page-head { padding-left: max(86px, calc((100% - var(
 .tile:active { transform: scale(0.98); }
 @media (prefers-reduced-motion: reduce) { .tile { transition: none; } }
 .tile-top { align-self: stretch; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.tile-name { min-width: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tile-tokens { align-self: flex-end; font-size: var(--text-small); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.tile-tokens b { font-size: var(--text-body); font-weight: 600; color: var(--text-primary); }
+.tile-name { min-width: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile-sub { max-width: 100%; margin-top: -6px; font-size: var(--text-small); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile-use { align-self: stretch; display: flex; align-items: center; gap: 14px; }
+.tile-use b { flex: none; min-width: 78px; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.tile-share { flex: 1; min-width: 0; }
 .tile-arrow { width: 24px; height: 24px; flex: none; border-radius: 50%; background: var(--control); color: var(--control-text); display: grid; place-items: center; }
 .tile-arrow .icon { width: 12px; height: 12px; }
 .tile-value { display: flex; align-items: baseline; gap: 5px; }
@@ -741,8 +743,6 @@ html[data-platform="windows"] .tray-icon-btn { border-radius: 6px; background: v
   aspect-ratio: auto; height: 32px; display: grid; place-items: center; min-width: 0; overflow: hidden;
   font-size: var(--text-caption); font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.limit-weeks { margin-top: 16px; }
-.limit-weeks > h3 { margin: 0 0 8px; font-size: var(--text-body); font-weight: 600; }
 /* Days and weeks still to come: only an outline, so the year keeps its full shape. No tooltip or hover. */
 .cal-grid i.upcoming { box-shadow: inset 0 0 0 1px var(--border); }
 .cal-grid i.upcoming:hover { outline: none; }

@@ -13,7 +13,7 @@ import { AccountPicker, DevicePicker } from "../components/Filters";
 import { FeatureDialog, ModelDialog, SessionDialog } from "../components/Details";
 import type { FilterOptions } from "../App";
 import { Sessions } from "./Sessions";
-import { Card, Pager, Select, usePages } from "../ui";
+import { Card, CardGroup, Pager, Select, usePages } from "../ui";
 
 /** Activity: all time, so it shows habits rather than a single range. */
 export function Usage({ data, records, sessions, f, set, options }: {
@@ -80,6 +80,7 @@ export function Usage({ data, records, sessions, f, set, options }: {
         </>
       }
     >
+      <CardGroup title="When you work">
       <div className={showAccounts ? "grid-2-1" : undefined}>
         <Card title="Time of day" sub="How often you work at each hour · point at one for its tokens">
           <WeekHourHeatmap habits={habits} />
@@ -124,6 +125,9 @@ export function Usage({ data, records, sessions, f, set, options }: {
         )}
       </Card>
 
+      </CardGroup>
+
+      <CardGroup title="Where your tokens go">
       <div className="grid-3">
         <Card title="Models" sub="Tokens per model" actions={<Pager name="models" pages={modP} />}>
           <RankRows items={modP.items.map((g) => ({ key: g.key, value: g.tokens }))} total={modTotal} metric="tokens" onPick={(name) => setOpen({ kind: "model", name })} />
@@ -142,7 +146,13 @@ export function Usage({ data, records, sessions, f, set, options }: {
         </Card>
       </div>
 
-      <Uses uses={uses} label="What you use" branches={false} columns={3} projects onPick={(kind, name) => setOpen({ kind, name })} />
+      </CardGroup>
+
+      {Object.values(uses).some((x) => x.length > 0) && (
+        <CardGroup title="What you use">
+          <Uses uses={uses} label="What you use" branches={false} columns={3} projects onPick={(kind, name) => setOpen({ kind, name })} />
+        </CardGroup>
+      )}
 
       {open?.kind === "session" && <SessionDialog row={open.row} records={view} multiMachine={multiMachine} local={options.local} onClose={() => setOpen(null)} />}
       {open?.kind === "model" && <ModelDialog name={open.name} records={view} onClose={() => setOpen(null)} />}

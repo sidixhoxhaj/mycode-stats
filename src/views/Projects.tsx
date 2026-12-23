@@ -1,7 +1,7 @@
 import { type MutableRefObject, useMemo, useRef, useState } from "react";
 import type { Session, UsageRecord } from "../types";
 import { ALL, type Filters, type SessionRow, accountTotals, applyFilters, breakdown, byDay, daily, featureUse, fmtAgo, fmtModel, fmtTokens, mergeCopies, nameOf, rangeStart, toolName, topSessions, usageYears } from "../stats";
-import { Calendar, RankRows, ShareRow, toolColor } from "../components/Charts";
+import { Calendar, RankRows, ShareLine, ShareRow, toolColor } from "../components/Charts";
 import { SessionDialog } from "../components/Details";
 import { TopSessions } from "../components/TopSessions";
 import { Uses } from "../components/Uses";
@@ -36,6 +36,7 @@ export function Projects({ records, sessions, f, set, options }: {
   const pf: Filters = useMemo(() => ({ ...f, range: "all", project: ALL }), [f]);
   const view = useMemo(() => applyFilters(records, pf), [records, pf]);
   const rows = useMemo(() => breakdown(view, projectOf), [view]);
+  const all = rows.reduce((a, r) => a + r.tokens, 0);
   const pages = usePages(rows, 18);
   const detail = open ? rows.find((r) => r.key === open) : undefined;
 
@@ -53,7 +54,7 @@ export function Projects({ records, sessions, f, set, options }: {
         sub={`${detail ? `Last used ${fmtAgo(detail.last + 3600)} · all time` : "All time"}${only ? ` · only ${only}` : ""}`}
         leading={<IconButton label="Back to Projects" onClick={() => setOpen(null)}><ChevronLeftIcon /></IconButton>}
       >
-        <ProjectDetail name={open} records={records} sessions={sessions} view={view} f={pf} options={options} scrolled={scrolled} onAllSessions={() => setShowAll(true)} total={rows.reduce((a, r) => a + r.tokens, 0)} />
+        <ProjectDetail name={open} records={records} sessions={sessions} view={view} f={pf} options={options} scrolled={scrolled} onAllSessions={() => setShowAll(true)} total={all} />
       </Screen>
     );
   }
@@ -78,7 +79,11 @@ export function Projects({ records, sessions, f, set, options }: {
                 <span className="tile-name" title={r.key}>{r.key}</span>
                 <span className="tile-arrow" aria-hidden="true"><ChevronRightIcon /></span>
               </span>
-              <span className="tile-tokens"><b>{fmtTokens(r.tokens)}</b> tokens</span>
+              <span className="tile-sub">{r.sessions.toLocaleString()} session{r.sessions === 1 ? "" : "s"} · last used {fmtAgo(r.last + 3600)}</span>
+              <span className="tile-use">
+                <b>{fmtTokens(r.tokens)}</b>
+                <span className="tile-share"><ShareLine share={all ? r.tokens / all : 0} /></span>
+              </span>
             </button>
           ))}
         </div>

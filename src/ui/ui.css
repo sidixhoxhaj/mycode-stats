@@ -121,7 +121,7 @@ html[data-platform="macos"] :is(.ui-card, .ui-dialog) :is(.ui-btn--secondary, .u
 }
 .ui-card--plain > .ui-card-head { margin: 0 0 14px; padding: 0; background: none; border-bottom: 0; border-radius: 0; }
 .ui-card-head > div:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.ui-card-head h2 { margin: 0; font-size: 15px; font-weight: var(--heading-weight); letter-spacing: -0.01em; }
+.ui-card-head :is(h2, h3) { margin: 0; font-size: 14px; font-weight: var(--heading-weight); letter-spacing: -0.01em; }
 .ui-card-head .sub { font-size: var(--text-small); color: var(--text-secondary); min-height: 17px; }
 .ui-card-actions { display: flex; align-items: center; align-self: center; gap: 8px; flex: none; color: var(--text-secondary); font-size: var(--text-small); }
 
@@ -137,15 +137,6 @@ html[data-platform="macos"] :is(.ui-card, .ui-dialog) :is(.ui-btn--secondary, .u
 
 .ui-legend { display: flex; gap: 14px; font-size: var(--text-small); color: var(--text-secondary); flex-wrap: wrap; }
 .ui-legend span { display: inline-flex; align-items: center; gap: 6px; }
-
-.ui-meter-tile { background: var(--surface-2); border-radius: var(--radius-inner); padding: 12px 14px; min-width: 0; }
-.ui-meter-tile-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.ui-meter-tile-top span { font-weight: 500; }
-.ui-meter-tile-top b { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-/* No reading: a quiet dash, not a figure. */
-.ui-meter-tile-top b.none { font-weight: 400; color: var(--text-tertiary); }
-.ui-meter-squares { margin: 8px 0 6px; }
-.ui-meter-tile > em { font-style: normal; font-size: var(--text-small); color: var(--text-secondary); }
 
 .ui-row {
   display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 12px; width: 100%;
@@ -176,25 +167,42 @@ button.ui-row:hover { background: color-mix(in srgb, var(--surface-2), var(--tex
 .ui-hint { margin: 6px 4px 0; font-size: var(--text-small); color: var(--text-secondary); }
 
 /* ---- organisms: plan limits ---- */
-.limit-meters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.weeks { margin-top: 16px; }
-.weeks-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; }
-.weeks-head h3 { margin: 0; font-size: var(--text-small); font-weight: 600; color: var(--text-secondary); }
-.weeks-head span { font-size: var(--text-small); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.weeks-chart { display: flex; gap: 8px; height: 78px; }
-.weeks-y { width: 32px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-size: var(--text-caption); color: var(--text-secondary); line-height: 1; font-variant-numeric: tabular-nums; }
-.weeks-plot { position: relative; flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 4px; border-bottom: 1px solid var(--baseline); }
-.weeks-line { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--baseline); pointer-events: none; }
-.weeks-line span { position: absolute; right: 0; bottom: 2px; padding-left: 4px; font-size: 10px; color: var(--text-secondary); background: var(--surface-1); }
-.weeks-col { flex: 1; height: 100%; display: flex; align-items: flex-end; transition: opacity 120ms ease-out; }
-.weeks-col i { display: block; width: 100%; border-radius: 3px 3px 1px 1px; background: var(--series-claude); }
-.weeks-x { display: flex; justify-content: space-between; padding: 4px 0 0 40px; font-size: var(--text-caption); color: var(--text-secondary); }
+/* One row per account: who, the 5-hour and weekly windows, then its weeks. */
+.limit-rows { list-style: none; margin: 0; padding: 0; container-type: inline-size; }
+.limit-rows > li { display: grid; grid-template-columns: minmax(0, 1.05fr) repeat(3, minmax(0, 1fr)); gap: 12px 28px; align-items: center; padding: 14px 0; }
+.limit-rows > li:first-child { padding-top: 2px; }
+.limit-rows > li:last-child { padding-bottom: 2px; }
+.limit-rows > li + li { border-top: 1px solid var(--sep); }
+.limit-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.limit-who > div { display: flex; flex-direction: column; min-width: 0; }
+.limit-who b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.limit-who > div > span, .limit-sub { font-size: var(--text-small); font-style: normal; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.limit-cell { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.limit-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; height: 22px; }
+.limit-top h3 { margin: 0; line-height: 22px; font-size: var(--text-small); font-weight: 500; color: var(--text-secondary); }
+.limit-top b { font-size: 18px; font-weight: 600; letter-spacing: -0.02em; line-height: 22px; font-variant-numeric: tabular-nums; }
+/* No reading: a quiet dash, not a figure. */
+.limit-top b.none { font-weight: 400; color: var(--text-tertiary); }
+/* One height for every bar in the row, so the three columns line up. */
+.limit-cell .ui-squares i { aspect-ratio: auto; height: 20px; }
+.limit-cell .week-grid--range i { height: 20px; }
+.limit-cell .calendar { display: flex; flex-direction: column; gap: 6px; }
+@container (max-width: 760px) {
+  .limit-rows > li { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 20px; }
+  .limit-who { grid-column: 1 / -1; }
+}
+
+/* A heading over the cards that belong together. */
+.card-group { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.card-group + .card-group { margin-top: 16px; }
+.card-group > h2 { margin: 4px 2px 0; font-size: 16px; font-weight: var(--heading-weight); letter-spacing: -0.01em; }
+.card-group > :not(h2) + :not(h2) { margin-top: 4px; }
 
 /* ---- views ---- */
 .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1.7fr)) repeat(3, minmax(0, 1fr)); gap: 16px; }
 /* Narrower: the two big ones side by side, the three small ones below. */
 @media (max-width: 1200px) { .stats { grid-template-columns: repeat(6, minmax(0, 1fr)); } .stats .ui-stat { grid-column: span 2; } .stats .ui-stat--hero { grid-column: span 3; } }
-@media (max-width: 640px) { .stats { grid-template-columns: 1fr 1fr; gap: 8px; } .stats .ui-stat { grid-column: auto; } .stats .ui-stat--hero { grid-column: span 2; } .limit-meters { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .stats { grid-template-columns: 1fr 1fr; gap: 8px; } .stats .ui-stat { grid-column: auto; } .stats .ui-stat--hero { grid-column: span 2; } }
 
 .ui-dialog {
   width: min(440px, calc(100vw - 48px)); padding: 0; border: none; border-radius: var(--radius-card);

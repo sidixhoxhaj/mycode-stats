@@ -1,4 +1,17 @@
-import type { FormEventHandler, HTMLAttributes, ReactNode } from "react";
+import { type FormEventHandler, type HTMLAttributes, type ReactNode, createContext, useContext } from "react";
+
+/** Cards inside a CardGroup have one heading level less than the group. */
+const InGroup = createContext(false);
+
+/** A heading over the cards that belong together, on a long page. */
+export function CardGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="card-group" aria-label={title}>
+      <h2>{title}</h2>
+      <InGroup.Provider value={true}>{children}</InGroup.Provider>
+    </section>
+  );
+}
 
 /**
  * White panel with a title, an optional line under it, and actions on the right. Every card in the
@@ -17,12 +30,13 @@ export function Card({ title, sub, actions, children, className = "", label, as:
   plain?: boolean;
   onSubmit?: FormEventHandler<HTMLFormElement>;
 } & Omit<HTMLAttributes<HTMLElement>, "title" | "className" | "children" | "onSubmit">) {
+  const Title = useContext(InGroup) ? "h3" : "h2";
   return (
     <Tag className={`ui-card${plain ? " ui-card--plain" : ""} ${className}`.trim()} aria-label={label} {...(rest as HTMLAttributes<HTMLElement>)}>
       {(title || actions) && (
         <div className="ui-card-head">
           <div>
-            {title && <h2>{title}</h2>}
+            {title && <Title>{title}</Title>}
             {sub !== undefined && <span className="sub">{sub}</span>}
           </div>
           {actions && <div className="ui-card-actions">{actions}</div>}
