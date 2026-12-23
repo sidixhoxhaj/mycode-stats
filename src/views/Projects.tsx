@@ -44,12 +44,14 @@ export function Projects({ records, sessions, f, set, options }: {
   const only = f.account !== ALL && f.tool !== "all" ? `${toolName(f.tool)} · ${f.account}` : f.profile !== ALL ? f.profile : "";
 
   if (open && showAll) {
-    return <Sessions records={records} sessions={sessions} f={f} set={set} options={options} from={open} only={open} onBack={() => setShowAll(false)} />;
+    return <Sessions records={records} sessions={sessions} f={f} set={set} options={options} area="projects" from={open} only={open} onBack={() => setShowAll(false)} />;
   }
 
   if (open) {
     return (
       <Screen
+        area="projects"
+        depth={1}
         title={open}
         sub={`${detail ? `Last used ${fmtAgo(detail.last + 3600)} · all time` : "All time"}${only ? ` · only ${only}` : ""}`}
         leading={<IconButton label="Back to Projects" onClick={() => setOpen(null)}><ChevronLeftIcon /></IconButton>}
@@ -61,6 +63,7 @@ export function Projects({ records, sessions, f, set, options }: {
 
   return (
     <Screen
+      area="projects"
       title="Projects"
       sub={`${rows.length} project${rows.length === 1 ? "" : "s"} · all time`}
       controls={

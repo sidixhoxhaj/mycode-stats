@@ -113,6 +113,9 @@
   --tint-yellow-bg: #fbf0d0; --tint-yellow: #7a5600;
   --avatar-bg: linear-gradient(170deg, #8e8e93, #636366);
 
+  /* motion: settles without bouncing */
+  --ease-settle: cubic-bezier(0.2, 0.9, 0.25, 1);
+
   /* shape and depth */
   --radius-card: 18px;
   --radius-inner: 10px;
@@ -355,4 +358,18 @@ html[data-platform="linux"] {
   :root { --nav-on-bg: color-mix(in srgb, var(--sys-accent), #000000 14%); /* white text 4.5:1 */ --nav-icon-bg: rgba(255, 255, 255, 0.12); --nav-icon-color: #a1a1a6; }
   html[data-platform="windows"] { --nav-on-bg: rgba(255, 255, 255, 0.06); --nav-icon-bg: transparent; --nav-icon-color: var(--text-secondary); }
   html[data-platform="linux"] { --nav-on-bg: rgba(255, 255, 255, 0.1); --nav-icon-bg: transparent; --nav-icon-color: #c0c0c6; }
+}
+
+/* "Increase contrast" in the system settings: stronger lines and text, on every platform. */
+@media (prefers-contrast: more) {
+  :root, html[data-platform] {
+    --text-secondary: color-mix(in srgb, var(--text-primary) 88%, var(--surface-1));
+    --text-tertiary: color-mix(in srgb, var(--text-primary) 80%, var(--surface-1));
+    --border: color-mix(in srgb, var(--text-primary) 55%, transparent);
+    --sep: color-mix(in srgb, var(--text-primary) 40%, transparent);
+    --baseline: color-mix(in srgb, var(--text-primary) 60%, transparent);
+    --glass-edge: color-mix(in srgb, var(--text-primary) 55%, transparent);
+    --shadow-card: 0 0 0 1px var(--border);
+    --shadow-raised: 0 0 0 1px var(--border);
+  }
 }

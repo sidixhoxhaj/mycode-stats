@@ -41,13 +41,15 @@ function SortHeader({ label, by, className, sort, onSort }: { label: string; by:
 }
 
 /** Every session, opened from Activity's Top sessions or a project's Sessions card. Only the rows of one page are drawn. */
-export function Sessions({ records, sessions, f, set, options, from, only, onBack }: {
+export function Sessions({ records, sessions, f, set, options, area, from, only, onBack }: {
   /** All of them: a row lists every device that has the session, whichever is picked. */
   records: UsageRecord[];
   sessions: Session[];
   f: Filters;
   set: (p: Partial<Filters>) => void;
   options: FilterOptions;
+  /** The area it was opened in, for the way it slides in and out. */
+  area: string;
   /** The page the back button returns to. */
   from: string;
   /** Only this project's sessions, without the Project column. */
@@ -103,6 +105,8 @@ export function Sessions({ records, sessions, f, set, options, from, only, onBac
 
   return (
     <Screen
+      area={area}
+      depth={2}
       title="Sessions"
       sub={`${only ? `${only} · ` : ""}${shown.length.toLocaleString()} session${shown.length === 1 ? "" : "s"} · all time`}
       leading={<IconButton label={`Back to ${from}`} onClick={onBack}><ChevronLeftIcon /></IconButton>}

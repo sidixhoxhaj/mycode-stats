@@ -66,11 +66,12 @@ export function Usage({ data, records, sessions, f, set, options }: {
   const multiMachine = (data?.machines.length ?? 0) > 1 && f.machine === ALL;
 
   if (showAll) {
-    return <Sessions records={records} sessions={sessions} f={f} set={set} options={options} from="Activity" onBack={() => setShowAll(false)} />;
+    return <Sessions records={records} sessions={sessions} f={f} set={set} options={options} area="activity" from="Activity" onBack={() => setShowAll(false)} />;
   }
 
   return (
     <Screen
+      area="activity"
       title="Activity"
       sub="All time · when and how you use your tools"
       controls={

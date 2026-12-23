@@ -26,13 +26,20 @@ html[data-platform="windows"] .ui-icon-btn { border-radius: var(--radius-control
 .ui-icon-btn:disabled { background: transparent; color: var(--text-tertiary); opacity: 0.6; }
 .ui-icon-btn .icon { width: 14px; height: 14px; }
 
-.ui-seg { display: inline-flex; padding: 2px; border-radius: var(--radius-control); background: var(--control); flex: none; }
+.ui-seg { position: relative; display: inline-flex; padding: 2px; border-radius: var(--radius-control); background: var(--control); flex: none; }
+/* The selection: one thumb that slides to the chosen button. */
+.ui-seg > i {
+  position: absolute; top: 2px; bottom: 2px; left: 0; width: var(--w, 0); transform: translateX(var(--x, 0));
+  border-radius: var(--radius-segment); background: var(--control-on); box-shadow: var(--shadow-raised);
+}
+.ui-seg.placed > i { transition: transform 280ms var(--ease-settle), width 280ms var(--ease-settle); }
 .ui-seg button {
+  position: relative;
   display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 12px; border: none;
   border-radius: var(--radius-segment); background: transparent; color: var(--control-text);
   font: inherit; font-size: var(--text-small); font-weight: 500; white-space: nowrap;
 }
-.ui-seg button[aria-pressed="true"] { background: var(--control-on); color: var(--text-primary); font-weight: 600; box-shadow: var(--shadow-raised); }
+.ui-seg button[aria-pressed="true"] { color: var(--text-primary); font-weight: 600; }
 
 .ui-switch {
   appearance: none; -webkit-appearance: none; position: relative; flex: none; margin: 0;
@@ -104,6 +111,10 @@ html[data-platform="macos"] :is(.ui-card, .ui-dialog) :is(.ui-btn--secondary, .u
   background-image: linear-gradient(var(--hover), var(--hover));
 }
 .ui-seg button:hover:not([aria-pressed="true"]) { color: var(--text-primary); background: var(--hover); }
+/* Pressed: at once, on the way down. */
+:is(.ui-icon-btn, .ui-page-num, .sb-btn):active:not(:disabled) { transform: scale(0.92); }
+:is(.ui-icon-btn, .ui-page-num, .sb-btn) { transition: transform 100ms ease-out; }
+.ui-seg button:active, .ui-select:active, .sb-item:active, .set-menu button:active, .ins-tile:active:not(:disabled), .ins-row:active, .ui-copy-command:active, button.ui-row:active { opacity: 0.7; }
 
 /* ---- molecules ---- */
 
@@ -209,7 +220,23 @@ button.ui-row:hover { background: color-mix(in srgb, var(--surface-2), var(--tex
   background: var(--surface-1); color: var(--text-primary); box-shadow: var(--shadow-popover), var(--shadow-card);
 }
 .ui-dialog[open] { display: flex; flex-direction: column; max-height: calc(100vh - 64px); overflow: hidden; }
-.ui-dialog::backdrop { background: rgba(0, 0, 0, 0.28); }
+.ui-dialog::backdrop, .ui-dialog-scrim { background: rgba(0, 0, 0, 0.28); }
+/* Grows from what was pressed (transform-origin, set by Dialog) and goes back there, a little faster. */
+.ui-dialog[open]:not(.leaving) { animation: dialog-in 300ms var(--ease-settle); }
+.ui-dialog[open]:not(.leaving)::backdrop { animation: fade-in 200ms ease-out; }
+.ui-dialog.leaving { position: fixed; z-index: 101; margin: 0; max-width: none; max-height: none; pointer-events: none; animation: dialog-out 170ms ease-in both; }
+.ui-dialog-scrim { position: fixed; inset: 0; z-index: 100; pointer-events: none; animation: fade-out 170ms ease-out both; }
+@keyframes dialog-in { from { opacity: 0; transform: scale(0.92); } }
+@keyframes dialog-out { to { opacity: 0; transform: scale(0.95); } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes fade-out { to { opacity: 0; } }
+/* Reduced motion: the same steps as plain fades. */
+@media (prefers-reduced-motion: reduce) {
+  .ui-dialog[open]:not(.leaving) { animation: fade-in 150ms ease-out; }
+  .ui-dialog.leaving { animation-name: fade-out; }
+  .ui-seg.placed > i, :is(.ui-icon-btn, .ui-page-num, .sb-btn) { transition: none; }
+  :is(.ui-icon-btn, .ui-page-num, .sb-btn, .ui-btn, .tile):active { transform: none !important; }
+}
 .ui-dialog--wide { width: min(620px, calc(100vw - 48px)); }
 /* The same bands as a card header, at the top and bottom. */
 .ui-dialog-head { flex: none; padding: 14px 20px 12px; background: var(--card-head-bg); border-bottom: 1px solid var(--sep); }
