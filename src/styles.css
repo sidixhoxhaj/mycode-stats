@@ -793,3 +793,54 @@ html[data-platform="windows"] .tray-icon-btn { border-radius: 6px; background: v
 .detail-value { min-width: 32px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
 @media (max-width: 560px) { .detail-facets { grid-template-columns: minmax(0, 1fr); } .detail-facet dd { border-top: 0; padding-top: 0; } }
 
+/* ---- all sessions ---- */
+.view-all > button {
+  flex: 1; align-self: stretch; display: flex; align-items: center; justify-content: space-between; margin: -2px -8px; padding: 2px 8px;
+  border: none; border-radius: var(--radius-row); background: none; color: inherit; font: inherit; font-weight: 500; text-align: left; cursor: pointer;
+}
+.view-all .icon { width: 14px; height: 14px; color: var(--text-secondary); }
+/* Fixed columns: a long name is cut, and nothing moves from page to page. */
+.sessions-table { flex: none; width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+/* The rows scroll inside the card, so the header and the page numbers stay in view. */
+.page:has(> .sessions-card) { box-sizing: border-box; height: 100%; }
+.sessions-card > .ui-empty { margin: 14px 18px; }
+.sessions-card { flex: 0 1 auto; min-height: 160px; overflow: auto; overscroll-behavior: contain; padding: 0; }
+.page > .all-sessions-nav { flex: none; }
+.sessions-table { min-width: 960px; } /* a small window scrolls it sideways */
+/* The name takes what is left. */
+.sessions-table .col-tool { width: 80px; }
+.sessions-table .col-project { width: 114px; }
+.sessions-table .col-account { width: 142px; }
+.sessions-table .col-model { width: 122px; }
+.sessions-table .col-started { width: 164px; }
+.sessions-table .col-tokens { width: 74px; }
+.sessions-table .col-device { width: 136px; }
+.sort-header { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; margin: 0 -8px; border: 0; border-radius: var(--radius-row); background: none; color: inherit; font: inherit; cursor: pointer; }
+.sort-header:hover, .sort-header.on { color: var(--text-primary); }
+.sort-header .icon, .sort-header .chev { opacity: 0; }
+.sort-header.on .icon, .sort-header.on .chev, .sort-header:hover .icon, .sort-header:hover .chev { opacity: 1; }
+.sort-header.up .icon, .sort-header.up .chev { transform: rotate(180deg); }
+.sessions-table .num .sort-header { flex-direction: row-reverse; }
+.untitled { color: var(--text-tertiary); font-weight: 400; }
+.sessions-table th { position: sticky; top: 0; z-index: 1; height: 40px; padding: 0 10px; background: var(--card-head-bg); border-bottom: 1px solid var(--sep); font-size: var(--text-small); font-weight: 500; text-align: left; color: var(--text-secondary); white-space: nowrap; }
+.sessions-table td { height: 40px; padding: 0 10px; border-top: 1px solid var(--sep); color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sessions-table tbody tr:first-child td { border-top: 0; }
+.sessions-table :is(th, td):first-child { padding-left: 18px; }
+.sessions-table :is(th, td):last-child { padding-right: 18px; }
+.sessions-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.sessions-table td.strong { color: var(--text-primary); font-weight: 600; }
+.sessions-table :is(th, td):last-child { padding-left: 18px; }
+.more-devices { margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: var(--control); font-size: var(--text-caption); font-weight: 600; }
+.detail-resume h3 { margin: 0; font-size: var(--text-small); font-weight: 600; }
+.detail-resume p { margin: 2px 0 8px; font-size: var(--text-small); color: var(--text-secondary); overflow-wrap: anywhere; }
+.sessions-table tbody tr { cursor: pointer; }
+.sessions-table tbody tr:hover { background: var(--hover); }
+.sessions-table td > button { display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 4px; margin-left: -4px; border: 0; border-radius: var(--radius-row); background: none; color: var(--text-primary); font: inherit; font-weight: 500; cursor: pointer; }
+.sessions-table td > button:focus-visible { outline-offset: -2px; }
+.sessions-table td > button > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.search-field { display: flex; align-items: center; gap: 6px; height: var(--control-h); padding: 0 10px; border-radius: var(--radius-control); background: var(--surface-1); box-shadow: var(--shadow-raised); }
+.search-field:focus-within { outline: 2px solid var(--sys-accent); outline-offset: 1px; }
+.search-field .icon { flex: none; width: 15px; height: 15px; color: var(--text-secondary); }
+.search-field input { flex: 1; min-width: 0; width: 100%; border: 0; outline: 0; background: none; color: var(--text-primary); font: inherit; }
+.page-controls .search-field { width: 260px; }
+.all-sessions-nav { display: flex; justify-content: center; }

@@ -12,6 +12,7 @@ import { AccountRows, ACCOUNTS_PER_PAGE } from "../components/Accounts";
 import { AccountPicker, DevicePicker } from "../components/Filters";
 import { FeatureDialog, ModelDialog, SessionDialog } from "../components/Details";
 import type { FilterOptions } from "../App";
+import { Sessions } from "./Sessions";
 import { Card, Pager, Select, usePages } from "../ui";
 
 /** Activity: all time, so it shows habits rather than a single range. */
@@ -32,6 +33,7 @@ export function Usage({ data, records, sessions, f, set, options }: {
   const accounts = useMemo(() => accountTotals(view), [view]);
   const models = useMemo(() => groupBy(view, (r) => fmtModel(r.model)).sort((a, b) => b.tokens - a.tokens), [view]);
   const allSessions = useMemo(() => mergeCopies(topSessions(view, sessions, "tokens", Infinity)), [view, sessions]);
+  const [showAll, setShowAll] = useState(false);
   const scrolled = useRef(0);
   const calls = useMemo(() => toolCalls(view, sessions).sort((a, b) => b.tokens - a.tokens), [view, sessions]);
   const uses = useMemo(() => featureUse(view, sessions), [view, sessions]);
@@ -63,6 +65,9 @@ export function Usage({ data, records, sessions, f, set, options }: {
   const callTotal = calls.reduce((a, g) => a + g.tokens, 0);
   const multiMachine = (data?.machines.length ?? 0) > 1 && f.machine === ALL;
 
+  if (showAll) {
+    return <Sessions records={records} sessions={sessions} f={f} set={set} options={options} from="Activity" onBack={() => setShowAll(false)} />;
+  }
 
   return (
     <Screen
@@ -130,6 +135,7 @@ export function Usage({ data, records, sessions, f, set, options }: {
           nameRow={(s) => s.project || "(no folder)"}
           scrolled={scrolled}
           onPick={(row) => setOpen({ kind: "session", row })}
+          onAll={() => setShowAll(true)}
         />
         <Card title="Tool calls" sub="Times each tool was called" actions={<Pager name="tool calls" pages={callP} />}>
           <RankRows items={callP.items.map((g) => ({ key: g.key, value: g.tokens }))} total={callTotal} metric="count" />

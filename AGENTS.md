@@ -38,7 +38,7 @@ src/                  React UI (no chart library)
   ui/                   Shared UI kit (ADR 0013): tokens.css (brand, semantic, per-platform skins),
                         platform.ts, atoms/ (Button, Switch…), molecules/ (Card, Stat, Dialog…), ui.css
   components/           Organisms: Sidebar, Screen (page header + scroll), Filters, Charts.tsx (SVG)
-  views/                Screens: Overview, Usage (Activity), Projects, Insights, Settings, Onboarding
+  views/                Screens: Overview, Usage (Activity), Sessions (all, from Activity), Projects, Insights, Settings, Onboarding
 supabase/migrations/  Database schema (tables prefixed tokenusage_)
 scripts/              Demo log generator, icon builder, release manifest (signature check)
 ```

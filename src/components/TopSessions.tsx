@@ -17,13 +17,12 @@ export function TopSessions({ rows, title, sub, nameRow, scrolled, onPick, onAll
   /** Where the page was when "View all" was clicked; coming back returns there. */
   scrolled: MutableRefObject<number>;
   onPick: (row: SessionRow) => void;
-  /** Opens the list of all sessions; without it the card pages through them itself. */
-  onAll?: () => void;
+  onAll: () => void;
 }) {
   // null is the "View all" row, only there when the card doesn't already show every session.
   const top = useMemo<(SessionRow | null)[]>(
-    () => (onAll && rows.length > TOP_SESSIONS ? [...rows.slice(0, TOP_SESSIONS), null] : rows),
-    [rows, onAll],
+    () => (rows.length > TOP_SESSIONS ? [...rows.slice(0, TOP_SESSIONS), null] : rows),
+    [rows],
   );
   const pages = usePages(top, 5);
   const tip = useTooltip(true);
@@ -42,7 +41,7 @@ export function TopSessions({ rows, title, sub, nameRow, scrolled, onPick, onAll
               type="button"
               onClick={() => {
                 scrolled.current = list.current?.closest(".scroll")?.scrollTop ?? 0;
-                onAll?.();
+                onAll();
               }}
             >
               <span>View all {rows.length.toLocaleString()} sessions</span>

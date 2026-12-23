@@ -11,6 +11,7 @@ import { AccountRows, ACCOUNTS_PER_PAGE } from "../components/Accounts";
 import { AccountPicker, DevicePicker } from "../components/Filters";
 import type { FilterOptions } from "../App";
 import { numericDateTime } from "../locale";
+import { Sessions } from "./Sessions";
 import { Card, IconButton, PageNav, Pager, Select, Stat, ToolTile, usePages } from "../ui";
 
 const NO_FOLDER = "(no folder)";
@@ -29,6 +30,7 @@ export function Projects({ records, sessions, f, set, options }: {
 }) {
   const [open, setOpen] = useState<string | null>(null);
   /** All sessions of the open project. */
+  const [showAll, setShowAll] = useState(false);
   const scrolled = useRef(0);
   // All time; device, account and profile filters still apply. The open project is this screen's own selection.
   const pf: Filters = useMemo(() => ({ ...f, range: "all", project: ALL }), [f]);
@@ -40,6 +42,9 @@ export function Projects({ records, sessions, f, set, options }: {
   // The open project has no menus: say when only one account or profile is counted.
   const only = f.account !== ALL && f.tool !== "all" ? `${toolName(f.tool)} · ${f.account}` : f.profile !== ALL ? f.profile : "";
 
+  if (open && showAll) {
+    return <Sessions records={records} sessions={sessions} f={f} set={set} options={options} from={open} only={open} onBack={() => setShowAll(false)} />;
+  }
 
   if (open) {
     return (
@@ -48,7 +53,7 @@ export function Projects({ records, sessions, f, set, options }: {
         sub={`${detail ? `Last used ${fmtAgo(detail.last + 3600)} · all time` : "All time"}${only ? ` · only ${only}` : ""}`}
         leading={<IconButton label="Back to Projects" onClick={() => setOpen(null)}><ChevronLeftIcon /></IconButton>}
       >
-        <ProjectDetail name={open} records={records} sessions={sessions} view={view} f={pf} options={options} scrolled={scrolled} total={rows.reduce((a, r) => a + r.tokens, 0)} />
+        <ProjectDetail name={open} records={records} sessions={sessions} view={view} f={pf} options={options} scrolled={scrolled} onAllSessions={() => setShowAll(true)} total={rows.reduce((a, r) => a + r.tokens, 0)} />
       </Screen>
     );
   }
@@ -83,7 +88,7 @@ export function Projects({ records, sessions, f, set, options }: {
   );
 }
 
-function ProjectDetail({ name, records, sessions, view, f, options, scrolled, total }: {
+function ProjectDetail({ name, records, sessions, view, f, options, scrolled, onAllSessions, total }: {
   name: string;
   records: UsageRecord[];
   sessions: Session[];
@@ -91,6 +96,7 @@ function ProjectDetail({ name, records, sessions, view, f, options, scrolled, to
   f: Filters;
   options: FilterOptions;
   scrolled: MutableRefObject<number>;
+  onAllSessions: () => void;
   total: number;
 }) {
   const mine = useMemo(() => view.filter((r) => projectOf(r) === name), [view, name]);
@@ -203,6 +209,7 @@ function ProjectDetail({ name, records, sessions, view, f, options, scrolled, to
           nameRow={sessionName}
           scrolled={scrolled}
           onPick={setSession}
+          onAll={onAllSessions}
         />
         <Uses uses={uses} label="What this project uses" hooks={false} bare />
       </section>
