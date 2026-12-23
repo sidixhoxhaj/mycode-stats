@@ -17,7 +17,7 @@ export function usePages<T>(items: T[], size: number) {
     page: at,
     pages: last + 1,
     /** "19–36 of 40" */
-    shown: items.length ? `${at * size + 1}–${Math.min(items.length, at * size + size)} of ${items.length}` : "",
+    shown: items.length ? `${at * size + 1}–${Math.min(items.length, at * size + size)} of ${items.length.toLocaleString()}` : "",
   };
 }
 
@@ -32,14 +32,23 @@ export function Pager({ name, pages }: { name: string; pages: ReturnType<typeof 
   );
 }
 
-/** Previous / numbered pages / next, for a page of tiles. Hidden when everything fits on one page. */
+/** Page numbers to show: all when few, else the first, the last and those around the current one. -1 is a gap. */
+function pageNumbers(page: number, count: number): number[] {
+  if (count <= 7) return Array.from({ length: count }, (_, i) => i);
+  const from = Math.max(1, Math.min(page - 1, count - 5));
+  const to = Math.min(count - 2, Math.max(page + 1, 4));
+  const mid = Array.from({ length: to - from + 1 }, (_, i) => from + i);
+  return [0, ...(from > 1 ? [-1] : []), ...mid, ...(to < count - 2 ? [-2] : []), count - 1];
+}
+
+/** Previous / numbered pages / next, for a page of tiles or rows. Hidden when everything fits on one page. */
 export function PageNav({ name, pages }: { name: string; pages: ReturnType<typeof usePages<unknown>> }) {
   if (pages.pages < 2) return null;
   return (
     <nav className="ui-page-nav" aria-label={`${name} pages`}>
       <span role="status">{pages.shown}</span>
       <IconButton label="Previous page" disabled={pages.atStart} onClick={pages.prev}><ChevronLeftIcon /></IconButton>
-      {Array.from({ length: pages.pages }, (_, i) => (
+      {pageNumbers(pages.page, pages.pages).map((i) => i < 0 ? <span key={i} className="ui-page-gap" aria-hidden="true">…</span> : (
         <button
           key={i}
           type="button"

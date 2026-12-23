@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { type TrayAccount, type TraySummary, fmtAgo, fmtResets, fmtResetAt, toolName } from "../stats";
-import { ToolTile } from "../ui";
+import { Squares, ToolTile } from "../ui";
 import { platform } from "../ui/platform";
 import { OpenIcon, PowerIcon, RefreshIcon } from "../components/Icons";
 import type { Tool } from "../types";
@@ -22,7 +22,7 @@ const PREVIEW: TraySummary = {
 const meterColor = (t: Tool) => (t === "claude-code" ? "var(--meter-claude)" : "var(--meter-codex)");
 
 /**
- * One limit on one row: name, a thin bar in the tool's colour, then "39% · 1:35 PM" (when it resets).
+ * One limit on one row: name, squares (10% each) in the tool's colour, then "39% · 1:35 PM" (when it resets).
  * A screen reader hears one meter ("5-hour limit, 39% used, resets in 2 h 14 min"), not the row's
  * parts; without a reading it hears the row's text ("5-hour, No data").
  */
@@ -43,10 +43,10 @@ function Meter({ label, name, used, resets, tool, idle }: {
       <span className="tray-meter-label" aria-hidden={known || undefined}>{label}</span>
       {known ? (
         <span className="tray-meter-track" role="meter" aria-label={name} aria-valuenow={v} aria-valuemin={0} aria-valuemax={100} aria-valuetext={spoken}>
-          <i style={{ width: `${v}%`, background: meterColor(tool) }} />
+          <Squares value={v} color={meterColor(tool)} />
         </span>
       ) : (
-        <span className="tray-meter-track" aria-hidden="true" />
+        <span className="tray-meter-track" aria-hidden="true"><Squares value={0} /></span>
       )}
       <span className={`tray-meter-meta${known ? "" : " idle"}`} aria-hidden={known || undefined}>{meta}</span>
     </div>

@@ -1,7 +1,7 @@
 # Security and privacy
 
-tokenusage reads logs that contain your prompts, code and file paths. The design rule is simple:
-**content stays on the machine; only counts can leave it, and only to your own Supabase project.**
+tokenusage reads logs that contain your prompts, code and file paths. **Content stays on the machine;
+only counts can leave it, and only to your own Supabase project.**
 
 ## What leaves the machine
 
@@ -11,6 +11,7 @@ Only when sync is turned on, and only to the Supabase project set in Settings:
 |---|---|
 | Token counts per hour, request count | Prompts, replies, thinking |
 | Model name | Tool inputs and outputs, commands run |
+| | Session titles: shown on a device that has the session's log, never saved or sent (ADR 0026) |
 | Project folder **name** (e.g. `boosq`) | Full paths (`project_path` stays local; a folder rule typed as a path outside home is sent as typed) |
 | Session id, start and end time | File contents, diffs |
 | Tool-call counts by tool name | Your Claude/Codex tokens or `auth.json` |
@@ -65,6 +66,9 @@ The only other network request is a download of the public LiteLLM price list
   stored or sent. For the Insights page it also looks at tool inputs and results in memory, and keeps
   only sizes, hashes, and the names of files, commands (two plain words at most, e.g. `npm test`) and
   agents. These stay in memory: they are never saved, synced or logged (ADR 0022).
+- **Session titles:** the app reads the title Claude Code or Codex gave a session (Claude Code's logs, Codex's
+  `session_index.jsonl`) and keeps it in memory to show in lists. It is never saved or synced (ADR 0026). The
+  developer CLI leaves titles out of `--json` unless `--cases` is given.
 - **Project instructions:** the app reads `CLAUDE.md` (Claude Code) or `AGENTS.md` (Codex) in a project
   folder, and files they import with `@` inside that folder, only to count lines and characters per
   heading. It never changes them.
@@ -95,16 +99,16 @@ not in a public issue. Other bugs go in an issue (see [CONTRIBUTING.md](CONTRIBU
 
 ## Dependencies (supply chain)
 
-Most attacks through libraries publish a poisoned new version that runs code when it's installed or
-built. So:
+An attack through a library can be a poisoned new version that runs code when it's installed or built.
+To guard against that:
 
 - **Locked versions.** `package-lock.json` and `Cargo.lock` are committed. CI installs with `npm ci`, and
   tests and release builds run with `--locked`, so a build fails instead of picking up a version nobody
   tested.
 - **No install scripts.** `.npmrc` sets `ignore-scripts=true`. The two packages that have scripts
   (`esbuild`, `fsevents`) ship prebuilt binaries and work without them.
-- **Pinned GitHub Actions.** Every action is pinned to a commit, not a tag that can be moved. The
-  release workflow can write to releases, so this matters most there.
+- **Pinned GitHub Actions.** Every action is pinned to a commit, because a tag can be moved. That
+  includes the release workflow, which can write to releases.
 - **Secrets out of reach of build code.** Checkouts don't keep the GitHub token in `.git`. Release
   builds run with a read-only token and no signing key. A separate publish job, which runs no build
   code, signs the update files, checks the signatures against the app's public key and publishes.

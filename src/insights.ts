@@ -126,7 +126,7 @@ export const INSIGHT_TEXT: Record<InsightKind, InsightText> = {
     fix: "Stop loops before you leave",
     why: "A loop sends the whole session each time it runs, also when nothing has changed.",
     list: "Loops",
-    steps: [{ text: "See what is still running", copy: "/tasks" }],
+    steps: [{ text: "In the session with the loop, see what is still running", copy: "/tasks" }],
   },
 };
 
@@ -265,6 +265,8 @@ export interface PaceView {
   /** The window, in unix seconds: x = 0 is `start`, x = 1 is `resetsAt`. */
   start: number;
   resetsAt: number;
+  /** Set in the week's first day, too early for a forecast: when the forecast starts, as text. */
+  forecastFrom?: string;
 }
 
 const weekday = (ts: number) => dateText(new Date(ts * 1000), { weekday: "short" });
@@ -294,7 +296,8 @@ export function weeklyPaces(limits: LimitWindow[], records: UsageRecord[], now =
       const passed = Math.max(1, Math.min(len, now - r.start));
       return { r, len, passed, pace: (r.w.used_percent / passed) * len };
     })
-    .sort((a, b) => b.pace - a.pace || b.r.w.used_percent - a.r.w.used_percent)
+    // A first day says little about the week: those accounts go last, so they never hide a real warning.
+    .sort((a, b) => Number(a.passed < 86400) - Number(b.passed < 86400) || b.pace - a.pace || b.r.w.used_percent - a.r.w.used_percent)
     .map(({ r, len, passed, pace }) => {
       const key = `${r.w.tool}|${r.w.account}`;
       const account = `${toolName(r.w.tool)} · ${r.w.account || "Unknown account"}`;
@@ -313,7 +316,7 @@ function paceFor(
   const used = r.w.used_percent;
   const resets = weekdayTime(r.w.resets_at);
   if (passed < 86400) {
-    return { title: "Too early to tell", sub: `${Math.round(used)}% used so far. It resets ${resets}.`, line: [], now: passed / len, used, pace: used, hitAt: null, start: r.start, resetsAt: r.w.resets_at };
+    return { title: "Too early to tell", sub: `${Math.round(used)}% used so far. It resets ${resets}.`, line: [], now: passed / len, used, pace: used, hitAt: null, start: r.start, resetsAt: r.w.resets_at, forecastFrom: weekdayTime(r.start + 86400) };
   }
   // Hourly usage for this tool and account inside the window, as a running total.
   const hours = new Map<number, number>();
@@ -342,7 +345,7 @@ function paceFor(
   else title = "You should stay under your weekly limit";
   return {
     title,
-    sub: `${Math.round(used)}% used, on pace for ${Math.round(pace)}% when it resets ${resets}`,
+    sub: `${Math.round(used)}% used, on pace for ${Math.round(pace)}% by ${resets}`,
     line,
     now: passed / len,
     used,

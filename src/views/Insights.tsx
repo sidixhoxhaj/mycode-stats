@@ -1,13 +1,14 @@
 import { useMemo, useState } from "react";
 import type { Dataset, Insight, UsageRecord } from "../types";
-import { type DayPoint, fmtTokens } from "../stats";
+import { type DayPoint, fmtTokens, toolName } from "../stats";
 import {
   GROUPS, type GroupId, type PaceView, type UnusualDay, caseText, fmtShare, groupOf, groupShares, textFor, unusualDay, weeklyPaces,
 } from "../insights";
 import { Screen } from "../components/Screen";
 import { DailySquares, useTooltip } from "../components/Charts";
-import { ChevronRightIcon } from "../components/Icons";
-import { Button, Card, Dialog, Pager, Select, usePages } from "../ui";
+import { EarlyArt } from "../components/EarlyArt";
+import { CheckIcon, ChevronRightIcon } from "../components/Icons";
+import { CopyCommand, Button, Card, Dialog, Pager, Select, Squares, usePages } from "../ui";
 import { dateText } from "../locale";
 
 const PER_PAGE = 7;
@@ -58,7 +59,7 @@ export function Insights({ data, records }: { data: Dataset | null; records: Usa
                     onClick={() => setGroup(on ? null : g.id)}
                   >
                     <span>{g.label}</span>
-                    <b>{fmtShare(share)}</b>
+                    {share > 0 ? <b>{fmtShare(share)}</b> : <em><CheckIcon />Nothing to fix</em>}
                   </button>
                 );
               })}
@@ -95,7 +96,7 @@ function InsightList({ title, items, onOpen }: { title: string; items: Insight[]
                 </span>
                 <span className="ins-row-fix">{t.fix}</span>
                 <span className="ins-row-share">
-                  <span className="ins-bar" aria-hidden="true"><i style={{ width: `${(i.share / max) * 100}%` }} /></span>
+                  <span className="ins-squares"><Squares value={(i.share / max) * 100} /></span>
                   <span>{fmtShare(i.share)}</span>
                 </span>
                 <span className="ins-row-chev" aria-hidden="true"><ChevronRightIcon /></span>
@@ -105,25 +106,6 @@ function InsightList({ title, items, onOpen }: { title: string; items: Insight[]
         })}
       </ul>
     </Card>
-  );
-}
-
-function CopyStep({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      /* no clipboard: the text is still there to select */
-    }
-  };
-  return (
-    <button type="button" className="ins-copy" onClick={copy} aria-label={`Copy ${text}`}>
-      <code>{text}</code>
-      <span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
-    </button>
   );
 }
 
@@ -143,6 +125,12 @@ function InsightDialog({ insight, onClose }: { insight: Insight; onClose: () => 
         </>
       }
     >
+      {/* Where it happened: the row's second line, spelled out. */}
+      <dl className="ins-where">
+        <div><dt>Project</dt><dd title={insight.project}>{insight.project || "(no folder)"}</dd></div>
+        <div><dt>Tool</dt><dd>{toolName(insight.tool)}</dd></div>
+        <div><dt>Last 30 days</dt><dd title={t.detail}>{t.detail}</dd></div>
+      </dl>
       {cases.length > 0 && (
         <div className="ins-cases">
           <h3>{t.list}</h3>
@@ -168,7 +156,8 @@ function InsightDialog({ insight, onClose }: { insight: Insight; onClose: () => 
           {t.steps.slice(0, 2).map((s, k) => (
             <li key={k}>
               <span>{s.text}</span>
-              {s.copy && <CopyStep text={s.copy} />}
+              {s.copy?.startsWith("/") && <small>Type this in {toolName(insight.tool)}</small>}
+              {s.copy && <CopyCommand text={s.copy} />}
             </li>
           ))}
         </ol>
@@ -221,6 +210,12 @@ function WeeklyCard({ paces }: { paces: PaceView[] }) {
         </Select>
       ) : undefined}
     >
+      {pace.forecastFrom && (
+        <div className="ins-early">
+          <EarlyArt />
+          <p>Your forecast starts {pace.forecastFrom}</p>
+        </div>
+      )}
       {pace.line.length > 0 && (
         <div className="ins-pace">
           <div className="ins-pace-y" aria-hidden="true">

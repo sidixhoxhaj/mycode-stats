@@ -545,6 +545,7 @@ async fn load_data(
     sync: bool,
 ) -> Result<Dataset, String> {
     let state = state.inner().clone();
+    LAST_REFRESH.store(tokenusage_core::now(), std::sync::atomic::Ordering::Relaxed);
     tauri::async_runtime::spawn_blocking(move || collect(&app, &state, sync))
         .await
         .map_err(|e| e.to_string())
@@ -1437,6 +1438,16 @@ fn started_at_login() -> bool {
     std::env::args().any(|a| a == "--hidden")
 }
 
+/// When usage was last read, or the UI last asked to read it (unix seconds).
+static LAST_REFRESH: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// Whether the next automatic refresh is due. 0 minutes means the default; a clock set back
+/// counts as due, so refreshes don't stop until it catches up.
+fn refresh_due(last: i64, now: i64, minutes: u32) -> bool {
+    let every = if minutes == 0 { 10 } else { minutes } as i64 * 60;
+    now < last || now - last >= every
+}
+
 fn desktop_setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
     move_from_old_name(app.handle());
@@ -1489,11 +1500,20 @@ fn desktop_setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>>
         show_window(app.handle());
     }
 
-    // Check for account switches every 30 seconds while the app runs.
+    // Every 30 seconds while the app runs: check for account switches, and ask the UI for new
+    // numbers when they're due. The timer is here because a hidden window's own timers get paused.
+    // It uses the clock time, so a refresh missed during sleep runs right after waking up.
     let handle = app.handle().clone();
     let state = app.state::<AppState>().inner().clone();
+    LAST_REFRESH.store(tokenusage_core::now(), std::sync::atomic::Ordering::Relaxed);
     std::thread::spawn(move || loop {
         track_logins(&handle, &state);
+        let now = tokenusage_core::now();
+        let last = LAST_REFRESH.load(std::sync::atomic::Ordering::Relaxed);
+        if refresh_due(last, now, read_settings(&handle).refresh_minutes) {
+            LAST_REFRESH.store(now, std::sync::atomic::Ordering::Relaxed);
+            let _ = handle.emit_to("main", "refresh", ());
+        }
         std::thread::sleep(Duration::from_secs(30));
     });
     Ok(())
@@ -1570,4 +1590,17 @@ pub fn run() {
                 show_window(_app);
             }
         });
+}
+
+#[cfg(test)]
+mod refresh_tests {
+    use super::refresh_due;
+
+    #[test]
+    fn due_after_the_interval() {
+        assert!(!refresh_due(1000, 1000 + 599, 10));
+        assert!(refresh_due(1000, 1000 + 600, 10));
+        assert!(!refresh_due(1000, 1000 + 599, 0)); // unset: 10 minutes
+        assert!(refresh_due(1000, 900, 10)); // clock set back
+    }
 }

@@ -14,6 +14,12 @@ export interface Filters {
 
 export const ALL = "__all__";
 
+/** An account: one login in one tool. */
+export interface AccountId {
+  tool: Tool;
+  account: string;
+}
+
 const DAY = 86400;
 
 export function tokensOf(r: UsageRecord): number {
@@ -87,7 +93,6 @@ export function totals(records: UsageRecord[]) {
     sessions.add(sessionKey(r));
     days.add(dayKey(r.hour));
   }
-  const allIn = input + cacheRead + cacheWrite;
   return {
     cost,
     tokens,
@@ -98,7 +103,6 @@ export function totals(records: UsageRecord[]) {
     requests,
     sessions: sessions.size,
     activeDays: days.size,
-    cacheHit: allIn ? cacheRead / allIn : 0,
   };
 }
 
@@ -218,6 +222,50 @@ export interface SessionRow {
   start: number;
   end: number;
   subagentShare: number;
+  /** The same session on every device that has it, this row's first. Only set by `mergeCopies`. */
+  copies?: SessionRow[];
+}
+
+/**
+ * One row per session. A session whose logs were copied to another device is there once per device: the
+ * copy with the most tokens stands for all, since adding them up would count the same work twice.
+ */
+export function mergeCopies(rows: SessionRow[]): SessionRow[] {
+  const m = new Map<string, SessionRow & { copies: SessionRow[] }>();
+  for (const r of rows) {
+    const id = r.key.slice(r.machine.length + 1); // the session key without its device
+    const first = m.get(id);
+    if (first) first.copies.push(r);
+    else m.set(id, { ...r, copies: [r] });
+  }
+  return [...m.values()];
+}
+
+/** The title the session has on this device; other devices never send theirs. */
+export const nameOf = (row: SessionRow): string =>
+  (row.copies ?? [row]).map((r) => r.session?.name).find(Boolean) ?? "";
+
+/** Devices that have the session; `first` leads when it's one of them. */
+export function devicesOf(row: SessionRow, first = ""): string[] {
+  const all = (row.copies ?? [row]).map((r) => r.machine);
+  return all.includes(first) ? [first, ...all.filter((m) => m !== first)] : all;
+}
+
+/** How to pick a session up again in its tool, or why it can't be. */
+export function resumeSession(row: SessionRow, local: string): { command: string; note: string } | null {
+  const id = row.key.split("|").pop() ?? "";
+  // The id comes from a log: only offer it as a command when it's a plain id. One that starts with a dash
+  // would be read as an option (such as one that turns permission checks off).
+  if (!/^[A-Za-z0-9][\w-]{7,}$/.test(id)) return null;
+  const tool = toolName(row.tool);
+  const run = row.tool === "codex" ? `codex resume ${id}` : `claude --resume ${id}`;
+  const here = (row.copies ?? [row]).find((r) => r.machine === local);
+  if (!here) return { command: run, note: `Run this on ${devicesOf(row).join(" or ")}, in the ${row.project || "same"} folder.` };
+  // The full folder is only known while the tool still has the session's log.
+  const folder = here.session?.project_path;
+  if (!folder) return { command: "", note: `${tool} no longer has this session's log, so it can't be resumed.` };
+  // Claude Code only finds a session from its own folder; Codex finds it from anywhere.
+  return { command: run, note: row.tool === "codex" ? "Paste this in a terminal." : `Paste this in a terminal, in ${folder}` };
 }
 
 export function topSessions(records: UsageRecord[], sessions: Session[], metric: Metric, n = 12): SessionRow[] {
@@ -759,6 +807,19 @@ export function fmtTokens(n: number): string {
 
 export function fmt(n: number, m: Metric): string {
   return m === "cost" ? fmtCost(n) : fmtTokens(n);
+}
+
+/** Splits `count` squares over parts by size. Every part above zero gets at least one. */
+export function splitSquares(values: number[], count: number): number[] {
+  const total = values.reduce((a, v) => a + v, 0);
+  if (!total) return values.map(() => 0);
+  const exact = values.map((v) => (v / total) * count);
+  const out = exact.map((x) => (x > 0 ? Math.max(1, Math.floor(x)) : 0));
+  let left = count - out.reduce((a, n) => a + n, 0);
+  // Spare squares go to the part furthest below its true size; missing ones come from the largest.
+  for (; left > 0; left--) out[exact.reduce((b, x, i) => (x - out[i] > exact[b] - out[b] ? i : b), 0)]++;
+  for (; left < 0; left++) out[out.indexOf(Math.max(...out))]--;
+  return out;
 }
 
 export function fmtDuration(sec: number): string {

@@ -68,10 +68,14 @@ fn main() {
     let started = std::time::Instant::now();
     let files = scanner.steps(&srcs);
     let mut found = insights::compute(&files, &pricing, &machine, tokenusage_core::now());
-    // Cases name local files and commands: only with --cases, so a JSON dump doesn't carry them.
+    // Cases name local files and commands, and session titles say what a conversation was about: only with
+    // --cases, so a JSON dump doesn't carry them.
     if !args.iter().any(|a| a == "--cases") {
         for i in &mut found {
             i.cases.clear();
+        }
+        for s in &mut local.sessions {
+            s.name.clear();
         }
     }
     let took = started.elapsed();

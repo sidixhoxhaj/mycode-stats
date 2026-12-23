@@ -95,11 +95,12 @@ pub fn to_save(records: &[Record], sessions: &[Session]) -> History {
                 ..r.clone()
             })
             .collect(),
-        // Full paths never leave the logs; the folder name is enough.
+        // Full paths and session titles never leave the logs; the folder name is enough.
         sessions: sessions
             .iter()
             .map(|s| Session {
                 project_path: String::new(),
+                name: String::new(),
                 ..s.clone()
             })
             .collect(),
@@ -140,6 +141,7 @@ mod tests {
             project: "p".into(),
             project_path: "/x/p".into(),
             session_id: id.into(),
+            name: "Secret plan".into(),
             start: 0,
             end: 0,
             tool_calls: Default::default(),
@@ -206,10 +208,11 @@ mod tests {
     }
 
     #[test]
-    fn cost_and_full_paths_are_never_saved() {
+    fn cost_full_paths_and_titles_are_never_saved() {
         let saved = to_save(&[rec("a", "p", 0, 10)], &[ses("a")]);
         assert!(saved.records.iter().all(|r| r.cost == 0.0));
         assert!(saved.sessions.iter().all(|s| s.project_path.is_empty()));
+        assert!(saved.sessions.iter().all(|s| s.name.is_empty()));
     }
 
     #[test]

@@ -1,11 +1,12 @@
 import { useMemo } from "react";
 import type { Dataset, LimitHook, UsageRecord } from "../types";
-import { type Filters, daily, fmtAgo, fmtTokens, limitGroups, rangeStart, subagentShare, totals } from "../stats";
+import { type Filters, daily, dayStart, fmtAgo, fmtTokens, limitGroups, rangeStart, subagentShare, totals } from "../stats";
 import type { FilterOptions } from "../App";
 import { Screen } from "../components/Screen";
 import { AccountPicker, DevicePicker, RangePicker } from "../components/Filters";
 import { DailySquares, PlanLimits } from "../components/Charts";
 import { Button, Card, Stat } from "../ui";
+import { dateText } from "../locale";
 
 export function Overview({ data, records, view, f, set, options, hooks, hookError, onTrackClaude }: {
   data: Dataset | null;
@@ -20,11 +21,18 @@ export function Overview({ data, records, view, f, set, options, hooks, hookErro
 }) {
   const start = useMemo(() => rangeStart(f.range, records), [f.range, records]);
   const t = useMemo(() => totals(view), [view]);
+  // Every range includes today, so the filtered records cover it.
+  const today = useMemo(() => {
+    const from = dayStart(Date.now() / 1000);
+    return totals(view.filter((r) => r.hour >= from));
+  }, [view]);
   const days = useMemo(() => daily(view, start, "tokens"), [view, start]);
   const sub = useMemo(() => subagentShare(view, "tokens"), [view]);
-  // Limits are per account: they ignore the range, machine, project and profile filters.
+  // Only accounts used on the device picked (and in the profile or account picked). The usage inside each
+  // limit still counts every device: the limit is per account.
   const limits = useMemo(() => limitGroups(data?.limits ?? [], records, f, Infinity), [data?.limits, records, f]);
   const dayCount = days.length || 1;
+  const busiest = days.reduce<(typeof days)[number] | null>((a, d) => (d.claude + d.codex > (a ? a.claude + a.codex : 0) ? d : a), null);
   const showClaude = f.tool !== "codex";
   const showCodex = f.tool !== "claude-code" && options.hasCodex;
   const hasClaudeLimits = limits.some((g) => g.tool === "claude-code");
@@ -57,19 +65,12 @@ export function Overview({ data, records, view, f, set, options, hooks, hookErro
       }
     >
       <section className="stats" aria-label="Totals">
-        <Stat hero label="Tokens" value={fmtTokens(t.tokens)} sub={`${fmtTokens(t.tokens / dayCount)} per day · ${fmtTokens(t.output)} written`} />
+        <Stat hero label="Today's tokens" value={fmtTokens(today.tokens)} sub={`${fmtTokens(today.output)} written · ${today.requests.toLocaleString()} requests`} />
+        <Stat hero label="Total tokens" value={fmtTokens(t.tokens)} sub={`${fmtTokens(t.tokens / dayCount)} per day`} />
         <Stat label="Sessions" value={t.sessions.toLocaleString()} sub={`${t.requests.toLocaleString()} requests`} />
         <Stat label="Active days" value={t.activeDays} sub={`of ${dayCount}`} />
-        <Stat label="Cache hit rate" value={`${Math.round(t.cacheHit * 100)}%`} sub="of input from cache" />
         <Stat label="Subagents" value={`${Math.round(sub * 100)}%`} sub="of all tokens" />
       </section>
-
-      <Card
-        title="Daily tokens"
-        sub="Point at a day to see its tokens"
-      >
-        <DailySquares data={days} metric="tokens" showClaude={showClaude} showCodex={showCodex} />
-      </Card>
 
       {hookError && <p className="error">{hookError}</p>}
       {limits.length > 0 ? (
@@ -80,6 +81,13 @@ export function Overview({ data, records, view, f, set, options, hooks, hookErro
           <p className="ui-empty">No limit readings yet.{options.hasCodex ? " Codex adds them as you use it." : ""}</p>
         </Card>
       )}
+
+      <Card
+        title="Daily tokens"
+        sub={busiest ? `Busiest: ${dateText(new Date(busiest.day * 1000), { weekday: "short", month: "short", day: "numeric" })}, ${fmtTokens(busiest.claude + busiest.codex)}` : "No usage in this range"}
+      >
+        <DailySquares height={172} data={days} metric="tokens" showClaude={showClaude} showCodex={showCodex} />
+      </Card>
     </Screen>
   );
 }

@@ -6,8 +6,8 @@
 ## Context
 
 New versions only reached people who went back to the releases page, downloaded and reinstalled.
-An updater is also the most attractive way to attack every user at once: whoever can publish an
-update runs code on every machine. And recent supply-chain attacks run code during builds.
+An updater is also a way to attack every user at once: whoever can publish an update runs code on
+every machine. A poisoned dependency can also run code during a build.
 
 ## Decision
 

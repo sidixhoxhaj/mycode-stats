@@ -10,7 +10,7 @@ and "My-" names read as generic. The maintainer chose **Token Usage**. The name 
 "Claude" or "Codex": both are other companies' trademarks, and a name built on them suggests the app
 is theirs.
 
-The old name is more than text. It is the app identifier (which decides where settings, history and
+The old name is also the app identifier (which decides where settings, history and
 the sync sign-in are stored), the installer and bundle name, the `mycode_` tables in each user's own
 Supabase project, the status line file Claude Code writes, the crate and CLI names, and the GitHub
 repo behind the update check. A plain search-and-replace would leave existing users with an empty

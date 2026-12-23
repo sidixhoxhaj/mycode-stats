@@ -67,6 +67,16 @@ Every line with `timestamp` + `sessionId` (also `user` lines) extends the sessio
 - **Compaction:** `system` / `compact_boundary`, or `isCompactSummary: true`. Without one, a context
   drop of more than half counts as one.
 
+### Session titles (ADR 0026)
+
+```json
+{"type":"custom-title","customTitle":"…","sessionId":"…"}
+{"type":"ai-title","aiTitle":"…","sessionId":"…"}
+```
+
+These lines have no `timestamp`. A title the user typed wins; else the latest. Codex keeps its titles in
+`session_index.jsonl` in its folder (`id`, `thread_name`, `updated_at`); the last line for an id counts.
+
 ### Fields used for session features (ADR 0023)
 
 Checked against real logs (Claude Code 2.1.306–2.1.348). Only names and counts are kept.

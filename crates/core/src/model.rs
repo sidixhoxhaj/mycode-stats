@@ -66,6 +66,10 @@ pub struct Session {
     pub project: String,
     pub project_path: String,
     pub session_id: String,
+    /// Title the tool or the user gave it; empty when none. Says what the chat was about, so it is for
+    /// this device's screen only: never saved, never synced (ADR 0026).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
     /// Unix seconds.
     pub start: i64,
     pub end: i64,

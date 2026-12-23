@@ -6,7 +6,7 @@ machine. You can optionally combine several machines through your own Supabase p
 
 - **Cost and tokens over time**, split by tool
 - **When you use it**: weekday × hour heatmap and a 12-month calendar (local time)
-- **What uses the most**: projects, models, accounts, machines, sessions, tool calls, subagent share, cache hit rate
+- **What uses the most**: projects, models, accounts, machines, sessions, tool calls, subagent share
 - **Work and personal profiles**: split usage by profile, even when both accounts share one `~/.claude` folder
 - **Several accounts**: every Claude or Codex config folder is its own account (e.g. `~/.claude` and `~/.claude-work`)
 - **Light**: built with [Tauri](https://tauri.app), so it uses the system webview. Installers are about 5–10 MB.
@@ -144,7 +144,7 @@ Browser preview with sample data (no Tauri needed):
 
 ```sh
 python3 scripts/make-demo-logs.py /tmp/demo-home
-HOME=/tmp/demo-home cargo run -p tokenusage-core --bin tokenusage-cli -- --json --offline > public/demo.json
+HOME=/tmp/demo-home cargo run -p tokenusage-core --bin tokenusage-cli -- --json --offline --cases > public/demo.json
 python3 scripts/make-demo-logs.py --add-history public/demo.json   # past Claude Code weeks
 npm run dev              # open http://localhost:1420
                          # add ?platform=windows or ?platform=linux for the other skins,

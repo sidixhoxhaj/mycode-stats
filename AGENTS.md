@@ -38,7 +38,7 @@ src/                  React UI (no chart library)
   ui/                   Shared UI kit (ADR 0013): tokens.css (brand, semantic, per-platform skins),
                         platform.ts, atoms/ (Button, Switch…), molecules/ (Card, Stat, Dialog…), ui.css
   components/           Organisms: Sidebar, Screen (page header + scroll), Filters, Charts.tsx (SVG)
-  views/                Screens: Overview, Usage (Activity), Projects, Insights, Settings, Onboarding
+  views/                Screens: Overview, Usage (Activity), Sessions (all, from Activity), Projects, Insights, Settings, Onboarding
 supabase/migrations/  Database schema (tables prefixed tokenusage_)
 scripts/              Demo log generator, icon builder, release manifest (signature check)
 ```
@@ -64,7 +64,7 @@ Before finishing any change, run `cargo test -p tokenusage-core` and `npm run bu
 1. **Never send content off the machine.** Only counts may be synced: tokens, model, project folder
    *name*, session id, times, tool-call counts, account email, profile. Never prompts, replies, tool
    inputs, file contents or full paths. See SECURITY.md.
-2. **Parsing is lossy by design and must be robust.** Logs are written by tools we don't control and
+2. **Parsing is lossy by design and must survive bad input.** Logs are written by tools we don't control and
    change between versions. Skip lines you can't read; never panic on bad input. Add a fixture test for
    every format change.
 3. **Don't double count.** Claude Code repeats usage per content block and copies history on resume:

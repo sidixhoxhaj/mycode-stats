@@ -12,8 +12,11 @@ export interface ShellState {
 
 export const ShellContext = createContext<ShellState>({ notices: null, collapsed: false, onShowSidebar: () => {} });
 
+/** The page shown last, to know whether the next one is deeper or back. */
+let last: { area?: string; depth: number } = { depth: 0 };
+
 /** A page: a translucent header with the title and controls, and the scrolling content under it. */
-export function Screen({ title, sub, leading, controls, children, notices = true, narrow }: {
+export function Screen({ title, sub, leading, controls, children, notices = true, narrow, area, depth = 0 }: {
   title: ReactNode;
   sub?: ReactNode;
   /** Before the title, e.g. a back button. */
@@ -23,11 +26,26 @@ export function Screen({ title, sub, leading, controls, children, notices = true
   /** Show the shell's error and empty-data banners. */
   notices?: boolean;
   narrow?: boolean;
+  /** Pages of one area open from each other: a deeper one comes in from the right, going back from the left. */
+  area?: string;
+  depth?: number;
 }) {
   const shell = useContext(ShellContext);
   // A classic scrollbar narrows the page but not the header above it: measure it so both line up.
   const scroll = useRef<HTMLDivElement>(null);
   const [bar, setBar] = useState(0);
+  useLayoutEffect(() => {
+    const step = area && last.area === area ? Math.sign(depth - last.depth) : 0;
+    last = { area, depth };
+    const page = scroll.current?.firstElementChild;
+    if (!step || !page) return;
+    if (step > 0) scroll.current!.scrollTop = 0;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    page.animate(
+      [{ opacity: 0, transform: still ? "none" : `translateX(${step * 20}px)` }, { opacity: 1, transform: "none" }],
+      { duration: still ? 150 : 280, easing: "cubic-bezier(0.2, 0.9, 0.25, 1)" },
+    );
+  }, [area, depth]);
   useLayoutEffect(() => {
     const el = scroll.current;
     if (!el) return;

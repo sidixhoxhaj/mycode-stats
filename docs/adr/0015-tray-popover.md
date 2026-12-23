@@ -39,14 +39,14 @@ or meters.
 
 - The menu bar shows only the icon: no token count next to it. The popover is 360 px wide.
 - The popover shows, per account, the email (the profile on the right), then one row per limit
-  (5-hour and weekly): a bar in the tool's colour, the percentage and when it resets. An account
-  without readings shows "No data". The bars use their own colours (`--meter-claude`,
+  (5-hour and weekly): a row of squares (10% each) in the tool's colour, the percentage and when it resets. An account
+  without readings shows "No data". The squares use their own colours (`--meter-claude`,
   `--meter-codex`), at least 3:1 against the track.
 - No token totals and no pace warning in the popover; the Insights page covers pace.
 - The bottom has Open and Quit (Exit on Windows); there is no Settings button. A right-click on the
   icon opens a short native menu (Open, Quit) on macOS and Windows, since Windows users quit tray
   apps from there.
 - Keyboard and screen readers: focus moves into the popover when it opens, Escape closes it,
-  ⌘R / Ctrl+R refreshes and ⌘Q / Ctrl+Q quits. Each account is a heading, each bar a meter with its
+  ⌘R / Ctrl+R refreshes and ⌘Q / Ctrl+Q quits. Each account is a heading, each row of squares a meter with its
   reset time; the list scrolls when there are many accounts.
 

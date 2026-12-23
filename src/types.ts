@@ -32,6 +32,8 @@ export interface Session {
   project: string;
   project_path: string;
   session_id: string;
+  /** Title of the session. Only on the device that ran it, while its log exists (ADR 0026). */
+  name?: string;
   start: number;
   end: number;
   tool_calls: Record<string, number>;

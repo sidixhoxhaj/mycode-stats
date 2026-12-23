@@ -8,8 +8,7 @@
 Sync needs a Supabase project with the `mycode_` tables, row-level security, a user to sign in as,
 and public sign-ups turned off. Until now people did this by hand: run the SQL in the dashboard,
 create a user, change a setting, copy the URL and key. The app can't do it with what it keeps:
-the publishable key and the user's own sign-in can't create tables or users, and that is the point
-of them.
+the publishable key and the user's own sign-in can't create tables or users, by design.
 
 ## Decision
 

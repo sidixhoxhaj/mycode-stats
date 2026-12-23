@@ -189,6 +189,15 @@ impl Scanner {
                     }
                 }
             }
+            let mut names = match src.tool {
+                Tool::Codex => parse::read_codex_names(&src.root),
+                Tool::ClaudeCode => HashMap::new(),
+            };
+            for p in &parsed {
+                for (sid, n) in &p.names {
+                    names.entry(sid.clone()).or_default().update(n);
+                }
+            }
             let mut who: HashMap<String, (String, String)> = HashMap::new();
             for (sid, (start, end, cwd)) in &spans {
                 let tracked = if src.manual_label {
@@ -228,6 +237,7 @@ impl Scanner {
                         },
                         project_path: cwd.clone(),
                         session_id: sid.clone(),
+                        name: names.remove(sid).unwrap_or_default().text,
                         start: *start,
                         end: *end,
                         tool_calls: Default::default(),

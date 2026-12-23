@@ -54,6 +54,9 @@ export function numericDate(d: Date): string {
   });
 }
 
+/** Date and time as the OS writes them, e.g. "18/12/2026 17:01". */
+export const numericDateTime = (d: Date) => `${numericDate(d)} ${timeText(d, { hour: "2-digit", minute: "2-digit" })}`;
+
 /** A Monday (5 Jan 2026), to name weekdays and hours without a real date. */
 const MONDAY = new Date(2026, 0, 5);
 
@@ -67,4 +70,10 @@ export function hourText(h: number, minutes = false): string {
   const d = new Date(MONDAY);
   d.setHours(h, 0, 0, 0);
   return timeText(d, minutes ? { hour: "2-digit", minute: "2-digit" } : { hour: "2-digit" });
+}
+
+/** An hour as an axis label: "3 PM", or "15" on a 24-hour clock. */
+export function hourLabel(h: number): string {
+  const text = hourText(h);
+  return /^\d+$/.test(text) ? text : text.replace(/^0(?=\d)/, "");
 }

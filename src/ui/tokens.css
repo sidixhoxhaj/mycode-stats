@@ -37,7 +37,7 @@
   --text-body: 13px;
   --text-small: 12px;
   --text-caption: 11px;
-  --title-size: 15px;
+  --title-size: 20px;
   --title-weight: 600;
   --heading-weight: 600;
 
@@ -81,8 +81,6 @@
   /* data: Claude Code dark, Codex light; sequential ramps are one hue */
   --series-claude: var(--blue-700);
   --series-codex: var(--blue-300);
-  /* Text on a series fill. */
-  --series-claude-text: #ffffff; --series-codex-text: #00224d;
   /* Thin limit meters (menu bar popover): each fill is at least 3:1 on its track, on a white or grey
      background behind the popover. Claude still the darker one. */
   --meter-claude: var(--blue-800);
@@ -90,9 +88,8 @@
   --bar: var(--blue-700);
   /* Token kinds in one stacked bar (details dialogs): one hue, dark to light. */
   --mix-1: var(--blue-900); --mix-2: var(--blue-700); --mix-3: var(--blue-400); --mix-4: var(--blue-200); --mix-5: var(--blue-100);
-  --bar-text: #ffffff;        /* label inside a bar: 5.4:1 on --bar */
   --seq-0: var(--blue-100); --seq-1: var(--blue-200); --seq-2: var(--blue-300); --seq-3: var(--blue-400);
-  --seq-4: var(--blue-500); --seq-5: var(--blue-800); --seq-6: var(--blue-900);
+  --seq-4: var(--blue-600); --seq-5: var(--blue-800); --seq-6: var(--blue-900);
   /* Text on each --seq step: dark on the light steps, white on the dark ones. */
   --seq-text-0: #00224d; --seq-text-1: #00224d; --seq-text-2: #00224d; --seq-text-3: #00224d;
   --seq-text-4: #ffffff; --seq-text-5: #ffffff; --seq-text-6: #ffffff;
@@ -116,9 +113,12 @@
   --tint-yellow-bg: #fbf0d0; --tint-yellow: #7a5600;
   --avatar-bg: linear-gradient(170deg, #8e8e93, #636366);
 
+  /* motion: settles without bouncing */
+  --ease-settle: cubic-bezier(0.2, 0.9, 0.25, 1);
+
   /* shape and depth */
   --radius-card: 18px;
-  --radius-inner: 14px;
+  --radius-inner: 10px;
   --radius-control: 999px;
   --radius-segment: 999px;
   --radius-row: 8px;
@@ -156,12 +156,10 @@
     --accent-text: #00224d;
     --series-claude: var(--blue-400);
     --series-codex: var(--blue-200);
-    --series-claude-text: #00224d; --series-codex-text: #00224d;
     --meter-claude: var(--blue-300);
     --meter-codex: var(--blue-100);
     --bar: var(--blue-400);
     --mix-1: var(--blue-100); --mix-2: var(--blue-300); --mix-3: var(--blue-500); --mix-4: var(--blue-700); --mix-5: var(--blue-900);
-    --bar-text: #00224d;      /* about 5:1 on --bar; white would be 3.3:1 */
     --seq-0: var(--blue-900); --seq-1: var(--blue-800); --seq-2: var(--blue-600); --seq-3: var(--blue-400);
     --seq-4: var(--blue-300); --seq-5: var(--blue-200); --seq-6: var(--blue-100);
     --seq-text-0: #ffffff; --seq-text-1: #ffffff; --seq-text-2: #ffffff; --seq-text-3: #00224d;
@@ -351,13 +349,27 @@ html[data-platform="windows"] {
 html[data-platform="linux"] {
   --nav-on-bg: rgba(0, 0, 6, 0.1);
   --nav-on-text: var(--text-primary);
-  --nav-on-sub: var(--text-secondary);
+  --nav-on-sub: var(--text-primary); /* secondary is under 4.5:1 on the grey */
   --nav-icon-bg: transparent;
   --nav-icon-color: #46464c;
   --nav-icon-on-bg: transparent;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --nav-icon-bg: rgba(255, 255, 255, 0.12); --nav-icon-color: #a1a1a6; }
+  :root { --nav-on-bg: color-mix(in srgb, var(--sys-accent), #000000 14%); /* white text 4.5:1 */ --nav-icon-bg: rgba(255, 255, 255, 0.12); --nav-icon-color: #a1a1a6; }
   html[data-platform="windows"] { --nav-on-bg: rgba(255, 255, 255, 0.06); --nav-icon-bg: transparent; --nav-icon-color: var(--text-secondary); }
   html[data-platform="linux"] { --nav-on-bg: rgba(255, 255, 255, 0.1); --nav-icon-bg: transparent; --nav-icon-color: #c0c0c6; }
+}
+
+/* "Increase contrast" in the system settings: stronger lines and text, on every platform. */
+@media (prefers-contrast: more) {
+  :root, html[data-platform] {
+    --text-secondary: color-mix(in srgb, var(--text-primary) 88%, var(--surface-1));
+    --text-tertiary: color-mix(in srgb, var(--text-primary) 80%, var(--surface-1));
+    --border: color-mix(in srgb, var(--text-primary) 55%, transparent);
+    --sep: color-mix(in srgb, var(--text-primary) 40%, transparent);
+    --baseline: color-mix(in srgb, var(--text-primary) 60%, transparent);
+    --glass-edge: color-mix(in srgb, var(--text-primary) 55%, transparent);
+    --shadow-card: 0 0 0 1px var(--border);
+    --shadow-raised: 0 0 0 1px var(--border);
+  }
 }

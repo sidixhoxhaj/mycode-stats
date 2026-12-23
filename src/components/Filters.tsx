@@ -1,6 +1,8 @@
-import type { Range } from "../stats";
-import { ALL, type Filters } from "../stats";
-import { Segmented, Select } from "../ui";
+import type { ChangeEvent } from "react";
+import type { AccountId, Range } from "../stats";
+import { ALL, type Filters, toolName } from "../stats";
+import type { Tool } from "../types";
+import { HeaderSelect, Segmented, Select } from "../ui";
 
 const RANGES: { id: Range; label: string }[] = [
   { id: "7d", label: "7 days" },
@@ -18,24 +20,30 @@ export function RangePicker({ f, set }: { f: Filters; set: (p: Partial<Filters>)
   return <Segmented label="Time range" options={RANGES} value={f.range} onChange={(range) => set({ range })} />;
 }
 
-/** One pop-up for both profiles and accounts, as both narrow the same data. */
-export function AccountPicker({ f, set, profiles, accounts }: {
+/**
+ * One pop-up for both profiles and accounts, as both narrow the same data. An account is a login in
+ * one tool: the same email in Claude Code and Codex is two, each with its own plan and limits.
+ */
+export function AccountPicker({ f, set, profiles, accounts, header = false }: {
   f: Filters;
   set: (p: Partial<Filters>) => void;
   profiles: string[];
-  accounts: string[];
+  accounts: AccountId[];
+  /** As a table column header instead of a menu. */
+  header?: boolean;
 }) {
-  if (accounts.length < 2 && profiles.length < 2) return null;
-  const value = f.profile !== ALL ? `p:${f.profile}` : f.account !== ALL ? `a:${f.account}` : "";
-  return (
-    <Select
-      prefix="Account:"
-      value={value}
-      onChange={(e) => {
-        const v = e.target.value;
-        set({ profile: v.startsWith("p:") ? v.slice(2) : ALL, account: v.startsWith("a:") ? v.slice(2) : ALL });
-      }}
-    >
+  if (accounts.length < 2 && profiles.length < 2) return header ? <>Account</> : null;
+  const value = f.profile !== ALL ? `p:${f.profile}` : f.account !== ALL ? `a:${f.tool}|${f.account}` : "";
+  const manyTools = new Set(accounts.map((a) => a.tool)).size > 1;
+  const onChange = (e: ChangeEvent<HTMLSelectElement>) => {
+    const v = e.target.value;
+    const cut = v.indexOf("|");
+    set(v.startsWith("a:")
+      ? { profile: ALL, tool: v.slice(2, cut) as Tool, account: v.slice(cut + 1) }
+      : { profile: v.startsWith("p:") ? v.slice(2) : ALL, tool: "all", account: ALL });
+  };
+  const choices = (
+    <>
       <option value="">All accounts</option>
       {profiles.length > 1 && (
         <optgroup label="Profiles">
@@ -43,25 +51,37 @@ export function AccountPicker({ f, set, profiles, accounts }: {
         </optgroup>
       )}
       <optgroup label="Accounts">
-        {accounts.map((a) => <option key={a} value={`a:${a}`}>{a}</option>)}
+        {accounts.map((a) => (
+          <option key={`${a.tool}|${a.account}`} value={`a:${a.tool}|${a.account}`}>
+            {manyTools ? `${toolName(a.tool)} · ` : ""}{a.account || "Unknown account"}
+          </option>
+        ))}
       </optgroup>
-    </Select>
+    </>
   );
+  if (!header) return <Select aria-label="Account" value={value} onChange={onChange}>{choices}</Select>;
+  const chosen = f.profile !== ALL ? f.profile : f.account !== ALL ? f.account || "Unknown account" : "";
+  return <HeaderSelect label="Account" chosen={chosen} value={value} onChange={onChange}>{choices}</HeaderSelect>;
 }
 
 /** Which device's usage to show. Starts on this device; hidden with only one device. */
-export function DevicePicker({ f, set, machines, local }: {
+export function DevicePicker({ f, set, machines, local, header = false }: {
   f: Filters;
   set: (p: Partial<Filters>) => void;
   machines: string[];
   /** This device's name. */
   local: string;
+  /** As a table column header instead of a menu. */
+  header?: boolean;
 }) {
-  if (machines.length < 2) return null;
-  return (
-    <Select prefix="Device:" value={f.machine} onChange={(e) => set({ machine: e.target.value })}>
+  if (machines.length < 2) return header ? <>Device</> : null;
+  const onChange = (e: ChangeEvent<HTMLSelectElement>) => set({ machine: e.target.value });
+  const choices = (
+    <>
       <option value={ALL}>All devices</option>
       {machines.map((m) => <option key={m} value={m}>{m === local ? `${m} (this device)` : m}</option>)}
-    </Select>
+    </>
   );
+  if (!header) return <Select aria-label="Device" value={f.machine} onChange={onChange}>{choices}</Select>;
+  return <HeaderSelect label="Device" chosen={f.machine === ALL ? "" : f.machine} value={f.machine} onChange={onChange}>{choices}</HeaderSelect>;
 }

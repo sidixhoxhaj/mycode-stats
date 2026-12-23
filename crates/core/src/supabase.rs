@@ -587,6 +587,7 @@ pub fn sync(
             project: st(&row["project"]),
             project_path: st(&row["project_path"]),
             session_id: st(&row["session_id"]),
+            name: String::new(), // titles never sync (ADR 0026)
             start: i(&row["started_at"]),
             end: i(&row["ended_at"]),
             tool_calls: serde_json::from_value(row["tool_calls"].clone()).unwrap_or_default(),
@@ -784,12 +785,17 @@ mod tests {
                 project: "app".into(),
                 project_path: String::new(),
                 session_id: "s".into(),
+                name: "Secret plan".into(),
                 start: 0,
                 end: 0,
                 tool_calls: Default::default(),
                 git_branch: String::new(),
                 features: Default::default(),
             };
+            assert!(
+                !session_row(&s).to_string().contains("Secret plan"),
+                "titles never sync"
+            );
             cache.sessions.insert(session_key(&s), s);
             cache.limits.insert(
                 format!("{m}|claude-code|me|week|1"),

@@ -721,3 +721,56 @@ fn session_features_are_counted_once_and_keep_names_only() {
     let s: tokenusage_core::model::Session = serde_json::from_str(old).unwrap();
     assert!(s.git_branch.is_empty() && s.features == Default::default());
 }
+
+#[test]
+fn session_titles_are_read_and_a_typed_one_wins() {
+    let root = tmp("titles");
+    let proj = root.join("projects").join("-Users-me-code-app");
+    fs::create_dir_all(&proj).unwrap();
+    let text = r#"{"type":"text","text":"hi"}"#;
+    let lines = [
+        r#"{"type":"ai-title","sessionId":"s1","aiTitle":"First guess"}"#.to_string(),
+        claude_line("m1", "r1", "2026-01-05T09:00:05Z", text),
+        "{\"type\":\"custom-title\",\"sessionId\":\"s1\",\"customTitle\":\"Fix\\n  the login\"}"
+            .to_string(),
+        r#"{"type":"ai-title","sessionId":"s1","aiTitle":"Later guess"}"#.to_string(),
+        r#"{"type":"ai-title","sessionId":"s1","aiTitle":7}"#.to_string(),
+    ];
+    fs::write(proj.join("s1.jsonl"), lines.join("\n")).unwrap();
+    let srcs = discover(
+        false,
+        &[DirSetting {
+            path: root.to_string_lossy().into(),
+            label: Some("me@example.com".into()),
+        }],
+        &[],
+    );
+    let local = Scanner::default().scan(
+        "pc",
+        &srcs,
+        &Resolver::new(&ProfileSettings::default(), &[]),
+    );
+    assert_eq!(local.sessions.len(), 1);
+    assert_eq!(local.sessions[0].name, "Fix the login");
+}
+
+#[test]
+fn codex_titles_come_from_its_index() {
+    let root = tmp("codex-titles");
+    let dir = root.join("sessions/2026/01/05");
+    fs::create_dir_all(&dir).unwrap();
+    let log = [
+        r#"{"timestamp":"2026-01-05T09:00:00Z","type":"session_meta","payload":{"id":"c1","cwd":"/Users/me/code/app"}}"#,
+        r#"{"timestamp":"2026-01-05T09:00:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":10,"cached_input_tokens":0,"output_tokens":5,"reasoning_output_tokens":0,"total_tokens":15},"last_token_usage":{"input_tokens":10,"cached_input_tokens":0,"output_tokens":5,"reasoning_output_tokens":0,"total_tokens":15}}}}"#,
+    ];
+    fs::write(dir.join("rollout-c1.jsonl"), log.join("\n")).unwrap();
+    let index = [
+        r#"{"id":"c1","thread_name":"Old name","updated_at":"2026-01-05T09:00:00Z"}"#,
+        "not json",
+        r#"{"id":"c1","thread_name":"New name","updated_at":"2026-01-05T10:00:00Z"}"#,
+    ];
+    fs::write(root.join("session_index.jsonl"), index.join("\n")).unwrap();
+    let local = scan_codex(&root);
+    assert_eq!(local.sessions.len(), 1);
+    assert_eq!(local.sessions[0].name, "New name");
+}
