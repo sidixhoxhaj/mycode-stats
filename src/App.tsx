@@ -35,7 +35,6 @@ export default function App() {
   const [data, setData] = useState<Dataset | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [refreshMin, setRefreshMin] = useState(10);
   const [autoUpdates, setAutoUpdates] = useState(false);
   const [version, setVersion] = useState("");
   const [hooks, setHooks] = useState<LimitHook[]>([]);
@@ -69,7 +68,6 @@ export default function App() {
 
   const reloadSettings = useCallback(() => {
     api.getSettings().then((s) => {
-      setRefreshMin(s.refresh_minutes || 10);
       setAutoUpdates(s.check_updates ?? true);
     });
     api.claudeLimitHooks().then(setHooks).catch(() => {});
@@ -83,11 +81,6 @@ export default function App() {
 
   const updates = useUpdates(autoUpdates);
 
-  useEffect(() => {
-    const id = setInterval(() => load(true), refreshMin * 60_000);
-    return () => clearInterval(id);
-  }, [load, refreshMin]);
-
   // Keep the menu bar / tray menu up to date (all synced devices, local time).
   useEffect(() => {
     if (!data) return;
@@ -95,7 +88,8 @@ export default function App() {
     const pace = p && p.pace >= 90 ? p.title : null;
     api.setTraySummary({ ...traySummary(data.records, data.limits ?? [], data.generated_at), pace }).catch(() => {});
   }, [data]);
-  // The tray popover's refresh button.
+  // The app's refresh timer (src-tauri, so it also runs with the window closed) and the tray
+  // popover's refresh button.
   useEffect(() => api.onRefresh(() => load(true)), [load]);
 
   const go = (v: ViewId) => {

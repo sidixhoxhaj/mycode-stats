@@ -55,6 +55,9 @@ The app is offline-first. Everything works without Supabase; sync only adds othe
 - **State:** one `Scanner` (file cache), the price list (refreshed every 6 h), the login log.
 - **Login tracker:** a thread checks every 30 s which email each config folder is logged in to and
   appends changes to `logins.json` (app data dir).
+- **Refresh timer:** the same thread sends `refresh` to the UI when the interval from Settings has
+  passed, and the UI calls `load_data`. The timer isn't in the UI because hidden windows get paused;
+  `backgroundThrottling: disabled` keeps the hidden page able to answer (macOS 14+).
 - **Desktop only:** macOS, Windows and Linux. There is no phone build ([ADR 0018](adr/0018-drop-the-iphone-app.md)).
 - **Tray + autostart:** closing the window hides it; the app keeps tracking from the tray. Optional
   start at login with `--hidden`. On macOS and Windows the icon opens a popover window (`tray`,
@@ -74,7 +77,7 @@ The app is offline-first. Everything works without Supabase; sync only adds othe
 - `stats.ts`: all filtering and aggregation (totals, daily series, week×hour grid, calendar, group-by,
   top sessions, tool calls). Components only render.
 - `insights.ts`: Insights texts, groups, and the weekly pace and unusual-day maths for `views/Insights.tsx`.
-- `components/Charts.tsx`: stacked daily bars, heatmaps, calendar, ranked bar lists. Plain SVG/CSS with
+- `components/Charts.tsx`: stacked daily bars, heatmaps, calendar, ranked lists with share squares. Plain SVG/CSS with
   a shared hover tooltip. Colors are CSS variables with separate light and dark values.
 
 ## Data model
