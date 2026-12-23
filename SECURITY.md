@@ -11,6 +11,7 @@ Only when sync is turned on, and only to the Supabase project set in Settings:
 |---|---|
 | Token counts per hour, request count | Prompts, replies, thinking |
 | Model name | Tool inputs and outputs, commands run |
+| | Session titles: shown on a device that has the session's log, never saved or sent (ADR 0026) |
 | Project folder **name** (e.g. `boosq`) | Full paths (`project_path` stays local; a folder rule typed as a path outside home is sent as typed) |
 | Session id, start and end time | File contents, diffs |
 | Tool-call counts by tool name | Your Claude/Codex tokens or `auth.json` |
@@ -65,6 +66,9 @@ The only other network request is a download of the public LiteLLM price list
   stored or sent. For the Insights page it also looks at tool inputs and results in memory, and keeps
   only sizes, hashes, and the names of files, commands (two plain words at most, e.g. `npm test`) and
   agents. These stay in memory: they are never saved, synced or logged (ADR 0022).
+- **Session titles:** the app reads the title Claude Code or Codex gave a session (Claude Code's logs, Codex's
+  `session_index.jsonl`) and keeps it in memory to show in lists. It is never saved or synced (ADR 0026). The
+  developer CLI leaves titles out of `--json` unless `--cases` is given.
 - **Project instructions:** the app reads `CLAUDE.md` (Claude Code) or `AGENTS.md` (Codex) in a project
   folder, and files they import with `@` inside that folder, only to count lines and characters per
   heading. It never changes them.

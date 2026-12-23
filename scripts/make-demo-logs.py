@@ -2,14 +2,14 @@
 """Writes fake Claude Code and Codex logs to a folder, for trying the app.
 
     python3 scripts/make-demo-logs.py /tmp/demo-home
-    HOME=/tmp/demo-home cargo run -p tokenusage-core --bin tokenusage-cli -- --json --offline > public/demo.json
+    HOME=/tmp/demo-home cargo run -p tokenusage-core --bin tokenusage-cli -- --json --offline --cases > public/demo.json
     python3 scripts/make-demo-logs.py --add-history public/demo.json
     python3 scripts/make-demo-logs.py --add-sync public/demo.json
 
 --add-history adds past Claude Code weeks. The app keeps those itself while it runs (Claude Code only
 shows the current window), so the CLI can't produce them from logs. --add-sync makes the preview look
 signed in to sync: usage spread over four devices (one of them an old, renamed copy), a work and a
-personal Claude Code account and a Codex account, each with a running week.
+personal Claude Code account and a Codex account. The work week has just started.
 """
 import json, os, random, sys, uuid
 from datetime import datetime, timedelta, timezone
@@ -65,6 +65,8 @@ def add_sync(path):
             row["account"] = "me@personal.dev"
         if row["account"] == "me@company.com":
             row["profile"] = "Work"
+        if row["machine"] != here:
+            row.pop("name", None)  # titles never sync
         return row
     records = [fix(r) for r in data["records"]]
     sessions = [fix(s) for s in data["sessions"]]
@@ -81,17 +83,20 @@ def add_sync(path):
     ]
     data["sync"] = {"enabled": True, "signed_in_as": "me@personal.dev", "last_push": now,
                     "pushed_rows": 0, "error": None, "schema_outdated": False}
-    # A running week per account: personal on pace to run out, work close, Codex well under.
+    # A week per account: personal well into it, Codex well under. Work's last week ended close to
+    # the limit and a new one started 4 hours ago, so Insights shows "Too early to tell" for a day.
     limits = [w for w in data.get("limits", []) if w["resets_at"] <= now]
     for w in data.get("limits", []):
         if w["resets_at"] > now and w["kind"] == "session":
             limits.append(dict(w, account="me@personal.dev"))
     week_end = max([w["resets_at"] for w in data.get("limits", []) if w["kind"] == "week"] or [now + 3 * 86400])
+    work_start = now // 3600 * 3600 - 4 * 3600
     for tool, account, used, ends in [("claude-code", "me@personal.dev", 61.0, week_end),
-                                      ("claude-code", "me@company.com", 93.0, week_end - 86400),
+                                      ("claude-code", "me@company.com", 93.0, work_start),
+                                      ("claude-code", "me@company.com", 6.0, work_start + 7 * 86400),
                                       ("codex", "me@personal.dev", 22.0, week_end + 86400)]:
         limits.append({"tool": tool, "account": account, "kind": "week", "resets_at": ends,
-                       "used_percent": used, "seen_at": now - 600})
+                       "used_percent": used, "seen_at": min(now, ends) - 600})
     data["limits"] = limits
     with open(path, "w") as f:
         json.dump(data, f)
@@ -107,6 +112,7 @@ if len(sys.argv) > 2 and sys.argv[1] == "--add-history":
 
 home = sys.argv[1] if len(sys.argv) > 1 else "/tmp/demo-home"
 random.seed(7)
+name_rng = random.Random(3)  # its own stream: adding titles leaves the usage as it was
 now = datetime.now(timezone.utc)
 
 def iso(t):
@@ -137,6 +143,9 @@ tool_w = [30, 22, 18, 10, 6, 5, 4, 3, 2, 3, 2, 1, 1]
 # Session features (ADR 0023): names only.
 skills = ["check", "new-adr", "code-review", "simplify", "log-format"]
 agents = ["general-purpose", "Explore", "privacy-reviewer", "Plan"]
+titles = ["Fix the login redirect", "Add dark mode", "Speed up the build", "Review the sync code", "Write tests for the parser",
+          "Clean up old styles", "Update the README", "Export to CSV", "Fix flaky tests", "Plan the next release",
+          "Move settings to a new page", "Add keyboard shortcuts", "Look into slow queries", "Rename the project"]
 commands = ["model", "compact", "clear", "check", "effort"]
 branches = ["main", "main", "feat/insights", "fix/sync-retry", "feat/profiles"]
 
@@ -237,6 +246,8 @@ for folder, email in accounts.items():
                 if ctx > 160000:
                     ctx = 20000
             if lines:
+                if name_rng.random() < 0.85:
+                    lines.append({"type": "ai-title", "sessionId": sid, "aiTitle": name_rng.choice(titles)})
                 slug = cwd.replace("/", "-")
                 write(os.path.join(home, folder, "projects", slug, sid + ".jsonl"), lines)
 
@@ -295,6 +306,8 @@ for d in range(150, -1, -1):
                 "type": "token_count", "info": info, "rate_limits": codex_limits(t, last["input_tokens"] - last["cached_input_tokens"] + last["output_tokens"])}})
         p = os.path.join(home, ".codex", "sessions", t.strftime("%Y/%m/%d"), f"rollout-{t.strftime('%Y-%m-%dT%H-%M-%S')}-{sid}.jsonl")
         write(p, lines)
+        with open(os.path.join(home, ".codex", "session_index.jsonl"), "a") as f:
+            f.write(json.dumps({"id": sid, "thread_name": name_rng.choice(titles), "updated_at": iso(t)}) + "\n")
 
 # Claude Code plan limits, as its status line would save them (see crates/core/src/limits.rs).
 five_end = now + timedelta(hours=2, minutes=40)

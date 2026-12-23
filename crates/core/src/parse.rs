@@ -141,6 +141,47 @@ pub struct FileParse {
     pub cwd: String,
     /// Subagent id → agent type, from `agent-<id>.meta.json` sidecars.
     pub agent_types: HashMap<String, String>,
+    /// Session id → its title. In memory only (ADR 0026).
+    pub names: HashMap<String, SessionName>,
+}
+
+/// A session's title. One the user typed wins over one the tool made up; else the latest wins.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SessionName {
+    pub typed: bool,
+    pub text: String,
+}
+
+impl SessionName {
+    pub fn update(&mut self, new: &SessionName) {
+        if !new.text.is_empty() && (new.typed || !self.typed) {
+            *self = new.clone();
+        }
+    }
+}
+
+/// A title on one line, cut to a sane length.
+fn clean_name(s: &str) -> String {
+    let one: Vec<&str> = s.split_whitespace().collect();
+    one.join(" ")
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(120)
+        .collect()
+}
+
+/// Codex keeps thread titles in `session_index.jsonl` in its folder; a rename adds a line.
+pub fn read_codex_names(root: &Path) -> HashMap<String, SessionName> {
+    let mut out = HashMap::new();
+    for v in lines(&root.join("session_index.jsonl")) {
+        if let (Some(id), Some(name)) = (v["id"].as_str(), v["thread_name"].as_str()) {
+            let text = clean_name(name);
+            if !text.is_empty() {
+                out.insert(id.to_string(), SessionName { typed: false, text });
+            }
+        }
+    }
+    out
 }
 
 impl FileParse {
@@ -474,6 +515,23 @@ pub fn parse_claude(path: &Path) -> FileParse {
     let mut keys_seen: std::collections::HashSet<String> = Default::default();
 
     for (line_no, v) in lines(path).enumerate() {
+        // Titles come on lines of their own, without a time.
+        let title = match v["type"].as_str() {
+            Some("custom-title") => v["customTitle"].as_str().map(|t| (true, t)),
+            Some("ai-title") => v["aiTitle"].as_str().map(|t| (false, t)),
+            _ => None,
+        };
+        if let Some((typed, text)) = title {
+            let id = v["sessionId"].as_str().unwrap_or(&fallback_session);
+            out.names
+                .entry(id.to_string())
+                .or_default()
+                .update(&SessionName {
+                    typed,
+                    text: clean_name(text),
+                });
+            continue;
+        }
         let Some(ts) = parse_ts(&v["timestamp"]) else {
             continue;
         };
