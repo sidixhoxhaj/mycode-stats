@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { type FeatureUse, type ProjectCount, fmtCost, fmtTokens } from "../stats";
 import type { Tool } from "../types";
-import { PickHint, RankRows, useTooltip } from "./Charts";
-import { Card, Pager, pressable, usePages } from "../ui";
+import { RankRows } from "./Charts";
+import { Card, Pager, Squares, usePages } from "../ui";
 
 /** One row of a card: a count (in `tokens`), with what the tooltip shows about it. */
 interface Item {
@@ -22,8 +22,6 @@ interface CardSpec {
   /** Word after the count: "runs", "calls"… Branches show tokens and cost instead. */
   unit?: string;
   items: Item[];
-  /** Rows like Top sessions instead of bars. */
-  list?: boolean;
   /** Hook rows: runs and failures, and a tooltip about them instead of where they come from. */
   hooks?: boolean;
   /** The plain chart tooltip (total and share) instead of the detailed one. */
@@ -65,7 +63,7 @@ function FeatureTip({ item, unit, total, showProjects }: {
           {projects.slice(0, MAX_PROJECTS).map((p) => (
             <li key={p.name} className="ftip-proj">
               <span className="ftip-name" title={p.name}>{p.name}</span>
-              <span className="ftip-bar" aria-hidden="true"><span style={{ width: `${top ? (p.n / top) * 100 : 0}%` }} /></span>
+              <Squares value={top ? (p.n / top) * 100 : 0} count={8} />
               <span className="ftip-num">{p.n.toLocaleString()}</span>
             </li>
           ))}
@@ -134,7 +132,7 @@ function HookTip({ item, total, showProjects }: { item: Item; total: number; sho
             {projects.slice(0, MAX_PROJECTS).map((p) => (
               <li key={p.name} className="ftip-proj ftip-proj--hooks">
                 <span className="ftip-name" title={p.name}>{p.name}</span>
-                <span className="ftip-bar" aria-hidden="true"><span style={{ width: `${top ? (p.n / top) * 100 : 0}%` }} /></span>
+                <Squares value={top ? (p.n / top) * 100 : 0} count={6} />
                 <span className="ftip-num">{p.n.toLocaleString()}</span>
                 <span className={`ftip-num${p.failed ? " ftip-bad" : ""}`}>{p.failed ? `${p.failed.toLocaleString()} failed` : "–"}</span>
               </li>
@@ -148,12 +146,13 @@ function HookTip({ item, total, showProjects }: { item: Item; total: number; sho
 }
 
 /** Cards for skills, subagents, MCP servers, commands, hooks, effort and (optionally) branches. */
-export function Uses({ uses, label, branches = true, columns = 2, projects = false, bare = false, onPick }: {
+export function Uses({ uses, label, branches = true, hooks: showHooks = true, columns = 2, projects = false, bare = false, onPick }: {
   uses: FeatureUse;
   /** Skills and MCP servers open their details. */
   onPick?: (kind: "mcp" | "skills", name: string) => void;
   label: string;
   branches?: boolean;
+  hooks?: boolean;
   columns?: 2 | 3;
   /** Only the cards, for a grid the caller owns. */
   bare?: boolean;
@@ -162,11 +161,11 @@ export function Uses({ uses, label, branches = true, columns = 2, projects = fal
 }) {
   const hooks: Item[] = uses.hooks.map((h) => ({ key: h.key, tokens: h.runs, failed: h.failed, where: h.where, projects: h.projects }));
   const cards: CardSpec[] = [
-    { title: "Skills", sub: "Times run", unit: "runs", items: uses.skills, list: true, pick: "skills" },
+    { title: "Skills", sub: "Times run", unit: "runs", items: uses.skills, pick: "skills" },
     { title: "Subagents", sub: "Times started", unit: "starts", items: uses.agents },
-    { title: "MCP servers", sub: "Tool calls", unit: "calls", items: uses.mcp, list: true, pick: "mcp" },
+    { title: "MCP servers", sub: "Tool calls", unit: "calls", items: uses.mcp, pick: "mcp" },
     { title: "Commands", sub: "Slash commands you typed", unit: "times", items: uses.commands },
-    { title: "Hooks", sub: "Runs that left a trace in the log", unit: "runs", items: hooks, list: true, hooks: true },
+    { title: "Hooks", sub: "Runs that left a trace in the log", unit: "runs", items: showHooks ? hooks : [], hooks: true },
     {
       title: "Effort", sub: "Requests per effort level", unit: "requests", plain: true,
       items: [...uses.effort, ...uses.speed.map((g) => ({ ...g, key: `${g.key} mode` }))],
@@ -183,49 +182,19 @@ export function Uses({ uses, label, branches = true, columns = 2, projects = fal
   );
 }
 
-function UseList({ items, unit, total, projects, hooks = false, onPick }: {
-  onPick?: (name: string) => void;
-  items: Item[];
-  unit?: string;
-  total: number;
-  projects: boolean;
-  hooks?: boolean;
-}) {
-  const tip = useTooltip(true);
-  if (!items.length) return <p className="ui-empty">Nothing in this range</p>;
-  return (
-    <ul className="sessions-list use-list" onMouseLeave={tip.hide}>
-      {items.map((g) => (
-        <li
-          key={g.key}
-          {...(onPick ? pressable(() => { tip.hide(); onPick(g.key); }, `${g.key}, ${g.tokens.toLocaleString()} ${unit ?? ""}: details`) : {})}
-          onMouseMove={(e) => tip.show(e, onPick
-            ? <PickHint name={g.key} amount={`${g.tokens.toLocaleString()} ${unit ?? ""}`.trim()} />
-            : hooks
-              ? <HookTip item={g} total={total} showProjects={projects} />
-              : <FeatureTip item={g} unit={unit} total={total} showProjects={projects} />)}
-        >
-          {/* One line: source, projects and failures are in the tooltip. */}
-          <span className="ui-row-text"><span>{g.key}</span></span>
-          <b>{g.tokens.toLocaleString()}{hooks && <small> runs</small>}</b>
-        </li>
-      ))}
-      {tip.node}
-    </ul>
-  );
+/** MCP names without the part that only says where they come from, unless two would then look the same. */
+function shortNames(items: Item[]): Map<string, string> {
+  const short = (k: string) => k.replace(/^claude_ai_/, "").replace(/^plugin_[^_]+_/, "");
+  const seen = new Map<string, number>();
+  for (const { key } of items) seen.set(short(key).toLowerCase(), (seen.get(short(key).toLowerCase()) ?? 0) + 1);
+  return new Map(items.map(({ key }) => [key, seen.get(short(key).toLowerCase()) === 1 ? short(key) : key]));
 }
 
 function UseCard({ card, projects, onPick }: { card: CardSpec; projects: boolean; onPick?: (kind: "mcp" | "skills", name: string) => void }) {
   const { title, sub, unit, items } = card;
   const pages = usePages(items, 5);
   const total = items.reduce((a, g) => a + g.tokens, 0);
-  if (card.list) {
-    return (
-      <Card title={title} sub={sub} actions={<Pager name={title.toLowerCase()} pages={pages} />}>
-        <UseList items={pages.items} unit={unit} total={total} projects={projects} hooks={card.hooks} onPick={onPick && card.pick ? (name) => onPick(card.pick!, name) : undefined} />
-      </Card>
-    );
-  }
+  const names = card.pick === "mcp" ? shortNames(items) : undefined;
   return (
     <Card title={title} sub={sub} actions={<Pager name={title.toLowerCase()} pages={pages} />}>
       <RankRows
@@ -233,10 +202,13 @@ function UseCard({ card, projects, onPick }: { card: CardSpec; projects: boolean
         items={pages.items.map((g) => ({
           key: g.key,
           value: g.tokens,
-          tip: card.plain ? undefined : <FeatureTip item={g} unit={unit} total={total} showProjects={projects} />,
+          label: names?.get(g.key),
+          amount: unit && `${g.tokens.toLocaleString()} ${unit}`,
+          tip: card.plain ? undefined : card.hooks ? <HookTip item={g} total={total} showProjects={projects} /> : <FeatureTip item={g} unit={unit} total={total} showProjects={projects} />,
         }))}
         total={total}
         metric={unit ? "count" : "tokens"}
+        onPick={onPick && card.pick ? (name) => onPick(card.pick!, name) : undefined}
       />
     </Card>
   );

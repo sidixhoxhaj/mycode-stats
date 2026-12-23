@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import type { Dataset, LimitHook } from "./types";
-import { ALL, type Filters, applyFilters, fmtAgo, traySummary } from "./stats";
+import { ALL, type AccountId, type Filters, applyFilters, fmtAgo, traySummary } from "./stats";
 import { weeklyPace } from "./insights";
 import { platform } from "./ui";
 import { Sidebar, VIEWS, type SidebarStatus, type ViewId } from "./components/Sidebar";
@@ -22,7 +22,7 @@ const stored = <T extends string>(key: string, fallback: T, allowed: readonly st
 };
 
 export interface FilterOptions {
-  accounts: string[];
+  accounts: AccountId[];
   machines: string[];
   profiles: string[];
   /** This device's name. */
@@ -134,7 +134,8 @@ export default function App() {
   const options: FilterOptions = useMemo(() => {
     // Accounts and profiles follow the device picked: only those with usage on it.
     const here = f.machine === ALL ? records : records.filter((r) => r.machine === f.machine);
-    const uniq = (k: (r: (typeof records)[number]) => string) => [...new Set(here.map(k))].sort();
+    const accounts = [...new Map(here.map((r) => [`${r.tool}|${r.account}`, { tool: r.tool, account: r.account }])).values()]
+      .sort((a, b) => a.account.localeCompare(b.account) || a.tool.localeCompare(b.tool));
     const seen = new Set(here.map((r) => r.profile));
     // Settings order first, then any profile only found in synced data.
     const profiles = [...(data?.profiles ?? []).filter((p) => seen.has(p)), ...[...seen].filter((p) => !data?.profiles.includes(p)).sort()];
@@ -142,22 +143,22 @@ export default function App() {
       .filter(Boolean)
       .sort((a, b) => Number(b === data?.machine) - Number(a === data?.machine) || a.localeCompare(b));
     const hasCodex = records.some((r) => r.tool === "codex") || !!data?.sources.some((s) => s.tool === "codex");
-    return { accounts: uniq((r) => r.account), machines, profiles, local: data?.machine ?? "", hasCodex };
+    return { accounts, machines, profiles, local: data?.machine ?? "", hasCodex };
   }, [records, f.machine, data?.profiles, data?.machines, data?.machine, data?.sources]);
   // An account or profile that isn't on the device picked no longer applies.
   useEffect(() => {
     if (!records.length) return;
     const lost: Partial<Filters> = {};
-    if (f.account !== ALL && !options.accounts.includes(f.account)) lost.account = ALL;
+    if (f.account !== ALL && !options.accounts.some((a) => a.tool === f.tool && a.account === f.account)) Object.assign(lost, { tool: "all", account: ALL });
     if (f.profile !== ALL && !options.profiles.includes(f.profile)) lost.profile = ALL;
     if (Object.keys(lost).length) setF((cur) => ({ ...cur, ...lost }));
-  }, [options, f.account, f.profile, records.length]);
+  }, [options, f.tool, f.account, f.profile, records.length]);
   const filtered = useMemo(() => applyFilters(records, f), [records, f]);
   // The device is the first filter: picking another one starts again from all its accounts.
   const set = (p: Partial<Filters>) =>
     setF((cur) => ({
       ...cur,
-      ...(p.machine !== undefined && p.machine !== cur.machine ? { account: ALL, profile: ALL } : {}),
+      ...(p.machine !== undefined && p.machine !== cur.machine ? { tool: "all" as const, account: ALL, profile: ALL } : {}),
       ...p,
     }));
   const syncProblem = !!(data?.sync.enabled && data.sync.error);

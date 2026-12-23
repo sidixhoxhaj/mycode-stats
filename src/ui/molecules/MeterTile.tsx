@@ -1,7 +1,7 @@
 import type { MouseEvent, ReactNode } from "react";
-import { Meter } from "../atoms/Meter";
+import { FitSquares, Squares } from "../atoms/Squares";
 
-/** A labelled percentage with its bar, as in Plan limits. */
+/** A labelled percentage with its squares, as in Plan limits. */
 export function MeterTile({ label, pct, sub, color, warn, onMouseMove, onMouseLeave }: {
   label: string;
   /** null when there is no reading. */
@@ -16,9 +16,11 @@ export function MeterTile({ label, pct, sub, color, warn, onMouseMove, onMouseLe
     <div className="ui-meter-tile" onMouseMove={onMouseMove} onMouseLeave={onMouseLeave}>
       <div className="ui-meter-tile-top">
         <span>{label}</span>
-        <b className={warn ? "warn" : ""}>{pct === null ? "–" : `${Math.round(pct)}%`}</b>
+        <b className={pct === null ? "none" : warn ? "warn" : ""}>{pct === null ? "–" : `${Math.round(pct)}%`}</b>
       </div>
-      <Meter value={pct ?? 0} label={label} color={color} />
+      <div className="ui-meter-squares" role="meter" aria-label={label} aria-valuenow={pct === null ? 0 : Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-valuetext={pct === null ? "No reading" : undefined}>
+        <FitSquares>{(count) => <Squares value={pct ?? 0} count={count} color={color} />}</FitSquares>
+      </div>
       <em>{sub}</em>
     </div>
   );

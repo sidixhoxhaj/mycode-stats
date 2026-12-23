@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
 import type { Session, Tokens, UsageRecord } from "../types";
 import {
-  type DetailRow, type SessionRow, featureDetail, fmtCost, fmtDuration, fmtSpan, fmtTokens, modelDetail, sessionDetail,
+  type DetailRow, type SessionRow, featureDetail, fmtCost, fmtDuration, fmtSpan, fmtTokens, devicesOf, modelDetail, nameOf, resumeSession, sessionDetail, splitSquares,
   toolName,
 } from "../stats";
 import { dateText, dateTimeText } from "../locale";
-import { Button, Dialog } from "../ui";
+import { Button, CopyCommand, Dialog, FitSquares, SquareRow } from "../ui";
 
 // Dialogs behind a session, a model or an MCP server / skill on the Activity page.
-// Layout: a row of key numbers, the token mix as one bar, then short lists in two columns.
+// Layout: a row of key numbers, the token mix as one row of squares, then short lists in two columns.
 
 const day = (ts: number) => dateText(new Date(ts * 1000), { day: "numeric", month: "short", year: "numeric" });
 const when = (ts: number) => dateTimeText(new Date(ts * 1000), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -22,7 +22,7 @@ function Stats({ items }: { items: [string, ReactNode][] }) {
   );
 }
 
-/** Input, output, cache reads and writes, reasoning: one stacked bar and a legend. */
+/** Input, output, cache reads and writes, reasoning: one row of squares and a legend. */
 function TokenMix({ parts }: { parts: Tokens }) {
   const rows = [
     { key: "Cache reads", value: parts.cache_read },
@@ -35,9 +35,9 @@ function TokenMix({ parts }: { parts: Tokens }) {
   if (!total) return null;
   return (
     <section className="detail-mix" aria-label="Tokens by kind">
-      <div className="detail-mix-bar" aria-hidden="true">
-        {rows.map((r, i) => <i key={r.key} style={{ flexGrow: r.value, background: `var(--mix-${i + 1})` }} />)}
-      </div>
+      <FitSquares max={16}>
+        {(count) => <SquareRow colors={splitSquares(rows.map((r) => r.value), count).flatMap((n, i) => Array<string>(n).fill(`var(--mix-${i + 1})`))} />}
+      </FitSquares>
       <ul>
         {rows.map((r, i) => (
           <li key={r.key}>
@@ -92,21 +92,25 @@ function Sheet({ title, sub, meta = [], onClose, children }: {
   );
 }
 
-export function SessionDialog({ row, records, multiMachine, onClose }: {
+export function SessionDialog({ row, records, multiMachine, local, onClose }: {
   row: SessionRow;
   records: UsageRecord[];
   multiMachine: boolean;
+  /** This device's name. */
+  local: string;
   onClose: () => void;
 }) {
   const d = sessionDetail(row, records);
   const calls = d.toolCalls.reduce((a, r) => a + r.value, 0);
   const meta = [
+    nameOf(row) ? row.project : "",
     [row.profile, row.account].filter(Boolean).join(" · "),
     row.session?.git_branch ? `Branch ${row.session.git_branch}` : "",
-    multiMachine ? row.machine : "",
+    ...(multiMachine ? devicesOf(row, local) : []),
   ].filter(Boolean);
+  const resume = resumeSession(row, local);
   return (
-    <Sheet title={row.project || "(no folder)"} sub={`${toolName(row.tool)} · ${fmtSpan(row.start, row.end, "session")}`} meta={meta} onClose={onClose}>
+    <Sheet title={nameOf(row) || row.project || "(no folder)"} sub={`${toolName(row.tool)} · ${fmtSpan(row.start, row.end, "session")}`} meta={meta} onClose={onClose}>
       <Stats
         items={[
           ["Tokens", fmtTokens(row.tokens)],
@@ -115,6 +119,13 @@ export function SessionDialog({ row, records, multiMachine, onClose }: {
           ["Requests", d.usage.requests.toLocaleString()],
         ]}
       />
+      {resume && (
+        <section className="detail-resume">
+          <h3>Resume this session</h3>
+          <p>{resume.note}</p>
+          {resume.command && <CopyCommand text={resume.command} />}
+        </section>
+      )}
       <TokenMix parts={d.usage.parts} />
       <Facets>
         <Facet title="Models" rows={d.usage.models} unit="tokens" />

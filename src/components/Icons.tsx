@@ -13,6 +13,20 @@ export const WarningIcon = () => (
   </Svg>
 );
 
+export const SearchIcon = () => (
+  <Svg>
+    <circle cx="8.8" cy="8.8" r="5.2" />
+    <path d="m12.7 12.7 4 4" />
+  </Svg>
+);
+
+export const InfoIcon = () => (
+  <Svg>
+    <circle cx="10" cy="10" r="7" />
+    <path d="M10 9.2v4.3M10 6.6h.01" />
+  </Svg>
+);
+
 export const OpenIcon = () => (
   <Svg>
     <path d="M7 13 14 6" />
@@ -200,6 +214,13 @@ export const PowerIcon = () => (
   <Svg>
     <path d="M10 3v6.5" />
     <path d="M6.2 5.6a6 6 0 1 0 7.6 0" />
+  </Svg>
+);
+
+export const CopyIcon = () => (
+  <Svg>
+    <rect x="7.4" y="7.4" width="8.6" height="8.6" rx="2" />
+    <path d="M12.6 7.4V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v4.6a2 2 0 0 0 2 2h1.4" />
   </Svg>
 );
 

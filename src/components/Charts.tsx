@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Metric, Tool } from "../types";
 import { type DayPoint, type HourHabit, type LimitGroup, type LimitRow, fmt, fmtTokens, fmtAgo, fmtIn, fmtWhen } from "../stats";
-import { Card, MeterTile, pressable } from "../ui";
-import { dateText, hourText, weekdayNames } from "../locale";
+import { Card, FitSquares, MeterTile, Squares, pressable } from "../ui";
+import { dateText, hourLabel, hourText, weekdayNames } from "../locale";
 
 // ---- shared hover tooltip ----
 
@@ -46,7 +46,7 @@ function TooltipBox({ x, y, wide, children }: { x: number; y: number; wide: bool
 /** `wide` is for tooltips with lists in them (feature cards). */
 export function useTooltip(wide = false) {
   const [tip, setTip] = useState<Tip>(null);
-  const show = (e: React.MouseEvent, content: ReactNode) =>
+  const show = (e: { clientX: number; clientY: number }, content: ReactNode) =>
     setTip({ x: e.clientX, y: e.clientY, content });
   const hide = () => setTip(null);
   const node = tip ? <TooltipBox x={tip.x} y={tip.y} wide={wide}>{tip.content}</TooltipBox> : null;
@@ -73,8 +73,6 @@ function niceMax(v: number): number {
 }
 
 export const toolColor = (t: Tool) => (t === "claude-code" ? "var(--series-claude)" : "var(--series-codex)");
-/** Text that reads on toolColor(t). */
-export const toolTextColor = (t: Tool) => (t === "claude-code" ? "var(--series-claude-text)" : "var(--series-codex-text)");
 
 export { Legend } from "../ui";
 
@@ -206,7 +204,6 @@ export function SeqLegend({ max, metric, maxText }: { max: number; metric: Metri
 
 // Weekday names follow the OS language. Worked out when drawn: the OS formats load after this module.
 /** Every row of the year calendar is labelled: two letters, "MO", "TU"… */
-const calDays = () => weekdayNames().map((d) => d.slice(0, 2).toUpperCase());
 
 /** How regularly you use each hour of the week (colour), with its typical and all-time tokens (tooltip). */
 export function WeekHourHeatmap({ habits }: { habits: { grid: HourHabit[][]; weeks: number } }) {
@@ -220,7 +217,7 @@ export function WeekHourHeatmap({ habits }: { habits: { grid: HourHabit[][]; wee
       <div className="heat-grid">
         <span />
         {Array.from({ length: 24 }, (_, h) => (
-          <span key={h} className="axis hour">{h % 3 === 0 ? hourText(h) : ""}</span>
+          <span key={h} className="axis hour"><span>{hourLabel(h)}</span></span>
         ))}
         {grid.map((row, d) => (
           <Row key={d}>
@@ -282,9 +279,7 @@ export function Calendar({ values, year, metric }: { values: Map<string, number>
   const cols = { gridTemplateColumns: `repeat(${weeks}, minmax(0, 1fr))` };
   return (
     <div className="calendar" onMouseLeave={tip.hide}>
-      <div className="cal-body">
-        <div className="cal-days axis" aria-hidden="true"><span />{calDays().map((d, i) => <span key={i}>{d}</span>)}</div>
-        <div className="cal-main">
+      <div className="cal-main">
           <div className="cal-months" style={cols}>
             {months.map((m) => (
               <span key={m.label} className="axis" style={{ gridColumn: m.col + 1 }}>{m.label}</span>
@@ -296,16 +291,15 @@ export function Calendar({ values, year, metric }: { values: Map<string, number>
                 key={c.key}
                 className={c.inYear && c.date > today ? "upcoming" : undefined}
                 style={!c.inYear ? { background: "transparent" } : c.date > today ? undefined : { background: seqColor(c.v, max) }}
-                onMouseMove={c.inYear ? (e) =>
+                onMouseMove={c.inYear && c.date <= today ? (e) =>
                   tip.show(e, <>
                     <b>{dateText(c.date, { weekday: "short", month: "short", day: "numeric", year: "numeric" })}</b>
-                    {c.date > today ? <div>Upcoming</div> : <div>Total <span>{fmt(c.v, metric)}</span></div>}
+                    <div>Total <span>{fmt(c.v, metric)}</span></div>
                   </>)
-                  : undefined}
+                  : tip.hide}
               />
             ))}
           </div>
-        </div>
       </div>
       <div className="cal-foot">
         <span>{fmt(total, metric)} in {year}</span>
@@ -373,9 +367,7 @@ export function WeekCalendar({ rows, year, from, metric }: { rows: LimitRow[]; y
   const cols = { gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` };
   return (
     <div className="calendar" onMouseLeave={tip.hide}>
-      <div className="cal-body">
-        <div className="cal-days axis" aria-hidden="true" style={{ gridTemplateRows: "16px 1fr" }}><span /><span>WK</span></div>
-        <div className="cal-main">
+      <div className="cal-main">
           <div className="cal-months" style={cols}>
             {months.map((m) => <span key={m.label} className="axis" style={{ gridColumn: m.col + 1 }}>{m.label}</span>)}
           </div>
@@ -383,7 +375,7 @@ export function WeekCalendar({ rows, year, from, metric }: { rows: LimitRow[]; y
             {slots.map((parts, i) => {
               const from = new Date(start.getTime() + i * WEEK);
               const to = new Date(from.getTime() + WEEK);
-              const upcoming = from.getTime() > now;
+              const upcoming = from.getTime() > now && !parts.length;
               const content = parts.length === 1 ? limitTip(parts[0], metric, "Week")
                 : parts.length > 1 ? (
                   <>
@@ -399,19 +391,19 @@ export function WeekCalendar({ rows, year, from, metric }: { rows: LimitRow[]; y
                   </>
                 ) : (
                   <>
-                    <b>{upcoming ? "Upcoming week" : "Week"}</b>
+                    <b>Week</b>
                     <div>Start <span>{fmtWhen(from.getTime() / 1000)}</span></div>
                     <div>End <span>{fmtWhen(to.getTime() / 1000)}</span></div>
-                    {!upcoming && <div className="tot">No limit reading</div>}
+                    <div className="tot">No limit reading</div>
                   </>
                 );
               return (
                 <i
                   key={i}
-                  className={upcoming && !parts.length ? "upcoming" : undefined}
-                  style={upcoming && !parts.length ? undefined : { background: pctColor(peakOf(parts)), color: pctText(peakOf(parts)) }}
+                  className={upcoming ? "upcoming" : undefined}
+                  style={upcoming ? undefined : { background: pctColor(peakOf(parts)), color: pctText(peakOf(parts)) }}
                   aria-label={parts.length ? `${day(from)}: ${Math.round(peakOf(parts))}%` : undefined}
-                  onMouseMove={(e) => tip.show(e, content)}
+                  onMouseMove={upcoming ? tip.hide : (e) => tip.show(e, content)}
                 >
                   {/* A short time range has few, wide columns: room for the percentage in the middle. */}
                   {year === undefined && count <= LABELED_WEEKS && parts.length > 0 && <span>{Math.round(peakOf(parts))}%</span>}
@@ -419,7 +411,6 @@ export function WeekCalendar({ rows, year, from, metric }: { rows: LimitRow[]; y
               );
             })}
           </div>
-        </div>
       </div>
       <div className="cal-foot">
         <span>
@@ -439,13 +430,17 @@ export function WeekCalendar({ rows, year, from, metric }: { rows: LimitRow[]; y
   );
 }
 
-// ---- ranked rows (models, tool calls): name, value, bar ----
+// ---- ranked rows (models, tool calls): name, share, value ----
 
 export interface RankItem {
   key: string;
   value: number;
+  /** Shown instead of the key. */
+  label?: string;
   /** Shown instead of the formatted value. */
   text?: string;
+  /** The value with its unit, for the hover hint of a row that opens details. */
+  amount?: string;
   /** Replaces the whole tooltip. */
   tip?: ReactNode;
 }
@@ -456,46 +451,41 @@ function pctLabel(share: number): string {
   return `${Math.round(share * 100)}%`;
 }
 
-/** Room a label needs inside a bar, in pixels: about 7 per character in the caption size, plus padding. */
-const labelRoom = (label: string) => 14 + 7 * label.length;
-
-/** A bar at its true length, its label inside or just after it (the list decides, so every row matches). */
-function RankBar({ share, color, inside }: { share: number; color: string; inside: boolean }) {
-  const label = pctLabel(share);
-  return (
-    <div className="rank-track" aria-hidden="true">
-      <i style={{ width: `${share * 100}%`, background: color }}>{inside && <span>{label}</span>}</i>
-      {!inside && <span className="rank-pct">{label}</span>}
-    </div>
-  );
-}
-
 /**
- * One share bar in the ranked-rows style (same height), with a text label: inside the fill when it fits,
- * else at the right end of the track.
+ * A share as a row of filled squares, like Daily tokens: each is 10%, and a bigger share is also a
+ * stronger shade. The exact share is written after them.
  */
-export function ShareBar({ share, label, color = "var(--bar)", textColor = "var(--bar-text)" }: { share: number; label: string; color?: string; textColor?: string }) {
-  const track = useRef<HTMLDivElement>(null);
-  const [w, setW] = useState(0);
-  useLayoutEffect(() => {
-    const el = track.current;
-    if (!el) return;
-    const measure = () => setW(el.clientWidth);
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const inside = w > 0 && share * w >= labelRoom(label);
+function ShareSquares({ share }: { share: number }) {
+  // From the whole percentage that's shown, so 45% and 46% fill the same squares.
+  const pct = share > 0 ? Math.max(1, Math.round(share * 100)) : 0;
   return (
-    <div className="rank-track" ref={track} role="img" aria-label={label}>
-      <i style={{ width: `${Math.min(1, Math.max(0, share)) * 100}%`, background: color }}>{inside && <span style={{ color: textColor }}>{label}</span>}</i>
-      {!inside && <span className="rank-pct share-pct">{label}</span>}
+    <div className="rank-share" aria-hidden="true">
+      <Squares value={pct} color={seqColor(share, 1)} />
+      <span className="rank-pct">{pctLabel(share)}</span>
     </div>
   );
 }
 
-/** Ranked rows. A bar's length is the row's share of `total`, the same number the tooltip shows. */
+/** One share as a full-width row of squares, with its text under it. */
+export function ShareRow({ share, label, color }: { share: number; label: string; color?: string }) {
+  return (
+    <div className="share-row">
+      <FitSquares>{(count) => <Squares value={share * 100} count={count} color={color} />}</FitSquares>
+      <span>{label}</span>
+    </div>
+  );
+}
+
+/** One share across a row's full width: squares, then the percentage. */
+export function ShareLine({ share }: { share: number }) {
+  return (
+    <div className="share-line" aria-hidden="true">
+      <FitSquares max={16}>{(count) => <Squares value={share * 100} count={count} color={seqColor(share, 1)} />}</FitSquares>
+      <span className="rank-pct">{pctLabel(share)}</span>
+    </div>
+  );
+}
+
 /** Hover hint on a row that opens details: what it is, and that a click shows the rest. */
 export function PickHint({ name, amount }: { name: string; amount: string }) {
   return (
@@ -507,45 +497,38 @@ export function PickHint({ name, amount }: { name: string; amount: string }) {
   );
 }
 
-export function RankRows({ items, total, metric, color = "var(--bar)", wideTip = false, onPick }: {
+/** A name that keeps its last word when cut, so "GPT-5.1 Codex Max" and "… Mini" stay apart. */
+function RankName({ text }: { text: string }) {
+  const cut = text.lastIndexOf(" ");
+  if (cut < 0 || text.length - cut > 8) return <span className="rank-name">{text}</span>;
+  return <span className="rank-name rank-name--split"><span>{text.slice(0, cut)}</span><span>{text.slice(cut)}</span></span>;
+}
+
+/** Ranked rows. The filled squares are the row's share of `total`, the same number the tooltip shows. */
+export function RankRows({ items, total, metric, wideTip = false, onPick }: {
   items: RankItem[];
   total: number;
   metric: Metric | "count";
-  color?: string;
   wideTip?: boolean;
   /** Makes each row open its details. */
   onPick?: (key: string) => void;
 }) {
   const tip = useTooltip(wideTip);
-  // Track width on screen, so the list can tell whether every label fits inside its bar.
-  const list = useRef<HTMLUListElement>(null);
-  const [trackW, setTrackW] = useState(0);
-  useLayoutEffect(() => {
-    const track = list.current?.querySelector<HTMLElement>(".rank-track");
-    if (!track) return;
-    const measure = () => setTrackW(track.clientWidth);
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(track);
-    return () => ro.disconnect();
-  }, [items.length]);
   if (!items.length) return <p className="ui-empty">Nothing in this range</p>;
   const show = (v: number) => (metric === "count" ? v.toLocaleString() : fmt(v, metric));
   const shareOf = (it: RankItem) => (total ? it.value / total : 0);
-  // All inside or all after: one row that can't fit moves every label out, so rows never mix.
-  const inside = trackW > 0 && items.every((it) => shareOf(it) * trackW >= labelRoom(pctLabel(shareOf(it))));
   return (
-    <ul className="rank" ref={list} onMouseLeave={tip.hide}>
+    <ul className="rank" onMouseLeave={tip.hide}>
       {items.map((it) => (
         <li
           key={it.key}
           {...(onPick ? pressable(() => { tip.hide(); onPick(it.key); }, `${it.key}, ${it.text ?? show(it.value)}: details`) : {})}
           onMouseMove={(e) => tip.show(e, onPick
-            ? <PickHint name={it.key} amount={it.text ?? show(it.value)} />
+            ? <PickHint name={it.key} amount={it.amount || (it.text ?? show(it.value))} />
             : it.tip ?? <><b>{it.key}</b><div>Total <span>{it.text ?? show(it.value)}</span></div><div>Share <span>{total ? Math.round((it.value / total) * 100) : 0}%</span></div></>)}
         >
-          <span className="rank-name">{it.key}</span>
-          <RankBar share={shareOf(it)} color={color} inside={inside} />
+          <RankName text={it.label ?? it.key} />
+          <ShareSquares share={shareOf(it)} />
           <span className="rank-value">{it.text ?? show(it.value)}</span>
         </li>
       ))}
@@ -570,9 +553,8 @@ function limitTip(r: LimitRow, metric: Metric, title: string) {
   );
 }
 
-function LimitMeter({ label, row, metric, tip, color }: {
+function LimitMeter({ label, row, metric, tip }: {
   label: string;
-  color: string;
   row: LimitRow | null;
   metric: Metric;
   tip: ReturnType<typeof useTooltip>;
@@ -582,7 +564,7 @@ function LimitMeter({ label, row, metric, tip, color }: {
     <MeterTile
       label={label}
       pct={pct}
-      color={color}
+      color={pctColor(pct ?? 0)}
       warn={(pct ?? 0) >= 90}
       sub={row ? `Resets ${fmtWhen(row.w.resets_at)} · ${fmtIn(row.w.resets_at)}` : "No reading since the last reset"}
       onMouseMove={row ? (e) => tip.show(e, limitTip(row, metric, label)) : undefined}
@@ -611,8 +593,8 @@ export function PlanLimits({ groups, metric, from, extra }: { groups: LimitGroup
           >
             {i === 0 && extra}
             <div className="limit-meters">
-              <LimitMeter label="5-hour session" row={g.session} metric={metric} tip={tip} color={toolColor(g.tool)} />
-              <LimitMeter label="This week" row={g.week} metric={metric} tip={tip} color={toolColor(g.tool)} />
+              <LimitMeter label="5-hour session" row={g.session} metric={metric} tip={tip} />
+              <LimitMeter label="This week" row={g.week} metric={metric} tip={tip} />
             </div>
             <div className="limit-weeks">
               <h3>Weekly limit</h3>

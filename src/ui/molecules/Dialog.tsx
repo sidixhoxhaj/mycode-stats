@@ -38,14 +38,19 @@ export function Dialog({ open, onClose, title, body, children, actions, alert, w
       onClose={onClose}
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="ui-dialog-body">
-        <div>
-          <h2 id={`${id}-t`}>{title}</h2>
-          {body && <p>{body}</p>}
+      {/* Header, content, footer, like the cards. Only the content scrolls. */}
+      <header className="ui-dialog-head">
+        <h2 id={`${id}-t`}>{title}</h2>
+        {body && !alert && <p>{body}</p>}
+      </header>
+      {(children || (alert && body)) && (
+        <div className="ui-dialog-body">
+          {/* An alert's text is its message, not a subtitle. */}
+          {alert && body && <p>{body}</p>}
+          {children}
         </div>
-        {children}
-        {actions && <div className="ui-dialog-actions">{actions}</div>}
-      </div>
+      )}
+      {actions && <footer className="ui-dialog-actions">{actions}</footer>}
     </dialog>
   );
 }

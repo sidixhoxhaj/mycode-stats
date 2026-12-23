@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import type { Dataset, LimitHook, Settings as S, Tool } from "../types";
-import { breakdown, fmtAgo, tildePath, toolName } from "../stats";
+import { type AccountTotal, accountTotals, breakdown, fmtAgo, tildePath, toolName } from "../stats";
+import { DeviceAccounts } from "../components/Accounts";
 import { Screen } from "../components/Screen";
 import { CloseIcon, CloudIcon, DesktopIcon, FolderIcon, LaptopIcon, SettingsIcon } from "../components/Icons";
 import { Button, Card, CopyAddress, Dialog, IconButton, ListRow, Segmented, Select, Switch, ToolTile } from "../ui";
@@ -165,7 +166,7 @@ function UpdatesCard({ updates, version, s, update }: { updates: Updates; versio
     : state.kind === "available" ? `Version ${state.info.version} is available`
     : state.kind === "installing" ? (state.step === "download" ? `Downloading ${state.info.version}…` : `Installing ${state.info.version}…`)
     : state.kind === "error" ? state.message
-    : "Updates are signed; the app only installs ones signed by Token Usage.";
+    : "The app only installs updates signed by Token Usage.";
   const canInstall = state.kind === "available" && !state.info.manual;
   return (
     <Group title="Updates">
@@ -449,6 +450,11 @@ function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError, 
   const signedIn = data?.sync.signed_in_as;
   const machines = data?.machines ?? [];
   const usage = useMemo(() => new Map(breakdown(data?.records ?? [], (r) => r.machine).map((b) => [b.key, b])), [data?.records]);
+  const accountsOn = useMemo(() => {
+    const by = new Map<string, NonNullable<typeof data>["records"]>();
+    for (const r of data?.records ?? []) by.get(r.machine)?.push(r) ?? by.set(r.machine, [r]);
+    return new Map<string, AccountTotal[]>([...by].map(([name, rs]) => [name, accountTotals(rs)]));
+  }, [data?.records]);
   const devices = useMemo(() => [...machines].sort((a, b) => Number(b.local) - Number(a.local) || b.last_sync - a.last_sync), [machines]);
   const on = s.sync_enabled && !!signedIn;
   /** A project is already connected here, so signing in is all that's left. */
@@ -598,7 +604,7 @@ function Sync({ data, s, update, saveNow, onSaved, onSyncNow, loading, onError, 
                 <ListRow
                   key={m.name}
                   leading={<span className={`device-icon ${laptop ? "laptop" : "desktop"}`}><Icon /></span>}
-                  title={<>{m.name}{m.local && <span className="badge accent">This device</span>}</>}
+                  title={<>{m.name}{m.local && <span className="badge accent">This device</span>}<DeviceAccounts device={m.name} accounts={accountsOn.get(m.name) ?? []} /></>}
                   sub={
                     <span className="device-status">
                       <i className={stale ? "warn" : "ok"} aria-hidden="true" />
