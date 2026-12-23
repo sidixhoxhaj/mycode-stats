@@ -25,11 +25,11 @@ export function needsOnboarding(): boolean {
 type Tint = "blue" | "orange" | "yellow" | "purple" | "green" | "accent";
 
 const FEATURES: { title: string; text: string; icon: ReactNode; tint: Tint }[] = [
-  { title: "Usage at a glance", text: "Tokens by day, week and hour, for Claude Code and Codex together.", icon: <ChartIcon />, tint: "accent" },
+  { title: "Usage over time", text: "Tokens by day, week and hour, for Claude Code and Codex together.", icon: <ChartIcon />, tint: "accent" },
   { title: "What it would cost", text: "Each model priced at API rates, so you see what your plan is worth.", icon: <CostIcon />, tint: "orange" },
   { title: "Plan limits", text: "Your 5-hour and weekly Claude limits, in the menu bar.", icon: <GaugeIcon />, tint: "yellow" },
   { title: "Projects", text: "Which repos use the most, with a page for each one.", icon: <FolderIcon />, tint: "purple" },
-  { title: "Work and personal", text: "Split usage by account with simple profile rules.", icon: <PeopleIcon />, tint: "green" },
+  { title: "Work and personal", text: "Split usage by account with profile rules.", icon: <PeopleIcon />, tint: "green" },
   { title: "Every device", text: "Optional sync shows all your computers in one place.", icon: <SyncIcon />, tint: "blue" },
 ];
 
@@ -263,7 +263,7 @@ export function Onboarding({ data, loading, onLoad, onDone }: {
         {step === "access" && (
           <>
             <h1>What Token Usage can access</h1>
-            <p className="onb-lead">Everything it touches, and why. Change these any time in Settings.</p>
+            <p className="onb-lead">What the app reads and changes, and why. Change these any time in Settings.</p>
             <h2>Always</h2>
             <Card as="div" className="onb-card">
               <Item icon={<Badge tint="purple"><FolderIcon /></Badge>} title={`Your ${tools.map(toolName).join(" and ")} history`} sub={`Reads ${tools.map((t) => (t === "claude-code" ? "~/.claude" : "~/.codex")).join(" and ")} to count tokens. It never changes them.`}>
