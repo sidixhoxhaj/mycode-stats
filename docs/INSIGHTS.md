@@ -1,9 +1,9 @@
 # Insights: build spec
 
 A new **Insights** page for Token Usage. It reads the local logs, finds habits that waste tokens, and
-says what to do about each one. This file has everything needed to build it.
+says what to do about each one.
 
-Save it as `docs/INSIGHTS.md`. Read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/LOG-FORMATS.md` and
+Read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/LOG-FORMATS.md` and
 `SECURITY.md` first; their rules win over this file. Written against commit `b5500f4` (1.0.0).
 
 ## 1. Goal and decisions
@@ -160,7 +160,7 @@ Then, in one pass:
 2. Go through the rules in the order of section 6 (most specific first).
 3. Each claim gets `min(claim.saved, left[request])`, and `left[request]` goes down by that.
 
-This keeps every total honest: the sum can never pass what was really spent.
+So the total can never pass what was spent.
 
 ### 4.4 From claims to insights
 
@@ -321,7 +321,7 @@ Top to bottom:
 - Sub line: "Estimated from your last 30 days. Pick a group to see only its insights."
 - Six tiles in one row, each with its name and the sum of its shares, one decimal. A tile is a toggle
   button (`aria-pressed`): click to filter the list, click again to show all. Selected tile: accent
-  background, white text. A group with nothing: show "0%" and disable it.
+  background, white text. A group with nothing: show a check and "Nothing to fix", and disable it.
 
 | Group | Kinds |
 |---|---|
@@ -346,12 +346,12 @@ Top to bottom:
 
 ### 7.3 Details popup
 
-`Dialog`, opened by clicking a row:
+`Dialog` (header, content and footer bands, like the cards), opened by clicking a row:
 
-1. Title, then why it costs tokens
+1. Title, then why it costs tokens, then where: project, tool and how often in the last 30 days
 2. A small heading and up to 3 cases: label, sub line, tokens on the right
 3. "What to do": up to 2 steps. A step with a command has a button showing the command in a monospace
-   font; click copies it and shows "Copied"
+   font; click copies it and shows "Copied". A slash command also says which tool to type it in
 4. Footer: "Up to 5.6% less usage" in the success color, and a **Done** button
 
 Esc and a click outside close it (`Dialog` does this already).
@@ -363,11 +363,12 @@ Uses `limitGroups()`. With more than one account, show the one on the highest pa
 - `pace = used_percent ÷ time passed × window length`
 - Titles: "You should stay under your weekly limit" (pace under 90%), "You're close to your weekly limit"
   (90–100%), "You could hit your weekly limit on Thu" (over 100%, with the day).
-- Sub line: "61% used, on pace for 81% when it resets Thu 09:00".
+- Sub line: "61% used, on pace for 81% by Thu 09:00".
 - Chart: solid line up to now, dotted line to the pace, dashed line at the limit. Only the highest
   reading per window is stored, so draw the solid line from the usage in `records` inside the window,
   scaled so it ends at `used_percent`. No new storage needed.
-- Less than 1 day into the window: "Too early to tell". No limit readings: the text Overview uses.
+- Less than 1 day into the window: "Too early to tell", with artwork and when the forecast starts
+  instead of the chart. No limit readings: the text Overview uses.
 
 ### 7.5 Unusual day card (right half)
 
@@ -511,7 +512,7 @@ export const INSIGHT_TEXT: Record<InsightKind, InsightText> = {
     fix: "Stop loops before you leave",
     why: "A loop sends the whole session each time it runs, also when nothing has changed.",
     list: "Loops",
-    steps: [{ text: "See what is still running", copy: "/tasks" }],
+    steps: [{ text: "In the session with the loop, see what is still running", copy: "/tasks" }],
   },
 };
 ```
